@@ -109,6 +109,11 @@
                     @else <i class="bi bi-x-circle"></i> nicht geeignet
                     @endif
                 </span>
+                @if($versand?->versendet_am)
+                    <span class="small text-white-50 text-end" title="{{ $versand->versendet_an }}">
+                        <i class="bi bi-envelope-check"></i> versendet {{ $versand->versendet_am->format('d.m.Y H:i') }}
+                    </span>
+                @endif
             </div>
         </div>
 
@@ -353,6 +358,11 @@
                                 wire:click="kopieren" wire:confirm="Kopie für die nächste Abgasanlage anlegen? (Vorher speichern!)">
                             <i class="bi bi-copy"></i><span class="d-none d-md-inline ms-1">Kopieren</span>
                         </button>
+                        <button type="button" class="btn btn-outline-success" wire:click="emailOeffnen" wire:loading.attr="disabled" wire:target="emailOeffnen">
+                            <span wire:loading.remove wire:target="emailOeffnen"><i class="bi bi-envelope"></i></span>
+                            <span wire:loading wire:target="emailOeffnen" class="spinner-border spinner-border-sm"></span>
+                            <span class="d-none d-md-inline ms-1">E-Mail</span>
+                        </button>
                         <a href="{{ route('abnahme.pdf', $protokollId) }}" target="_blank" class="btn btn-outline-primary">
                             <i class="bi bi-file-earmark-pdf"></i><span class="d-none d-md-inline ms-1">PDF</span>
                         </a>
@@ -366,6 +376,88 @@
             </div>
         </div>
     </form>
+
+    {{-- ═══ E-MAIL MODAL ═══ --}}
+    @if($zeigeEmail)
+        <div class="modal d-block" tabindex="-1" style="background: rgba(15,30,50,.55);" wire:keydown.escape="emailSchliessen">
+            <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header ab-modal-kopf">
+                        <h5 class="modal-title"><i class="bi bi-envelope-paper"></i> Protokoll per E-Mail senden</h5>
+                        <button type="button" class="btn-close btn-close-white" wire:click="emailSchliessen"></button>
+                    </div>
+
+                    <div class="modal-body">
+                        @if($emailFehler)
+                            <div class="alert alert-danger py-2"><i class="bi bi-exclamation-triangle"></i> {{ $emailFehler }}</div>
+                        @endif
+
+                        {{-- Empfänger --}}
+                        <label class="ab-label">Empfänger <span class="ab-label-it">destinatari</span></label>
+                        <div class="ab-empfaenger mb-2">
+                            @forelse($emailEmpfaenger as $i => $e)
+                                <div class="ab-empfaenger-zeile" wire:key="emp-{{ $i }}-{{ $e['email'] }}">
+                                    <div class="form-check form-switch mb-0">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="emp-{{ $i }}"
+                                               wire:model.live="emailEmpfaenger.{{ $i }}.aktiv">
+                                    </div>
+                                    <label for="emp-{{ $i }}" class="flex-grow-1 min-width-0 mb-0">
+                                        <div class="fw-semibold text-truncate">{{ $e['email'] }}</div>
+                                        <small class="text-muted">{{ $e['name'] }}</small>
+                                    </label>
+                                    <button type="button" class="btn btn-sm btn-link text-danger" wire:click="empfaengerEntfernen({{ $i }})" title="Entfernen">
+                                        <i class="bi bi-x-lg"></i>
+                                    </button>
+                                </div>
+                            @empty
+                                <div class="text-muted small p-2">Keine E-Mail-Adressen hinterlegt – bitte unten eintragen.</div>
+                            @endforelse
+                        </div>
+                        <div class="input-group mb-1">
+                            <span class="input-group-text bg-white"><i class="bi bi-plus-lg"></i></span>
+                            <input type="email" class="form-control" placeholder="weitere E-Mail, z. B. Gemeinde…"
+                                   wire:model="neueEmail" wire:keydown.enter.prevent="empfaengerHinzufuegen">
+                            <button type="button" class="btn btn-outline-primary" wire:click="empfaengerHinzufuegen">Hinzufügen</button>
+                        </div>
+                        <small class="text-muted d-block mb-3">
+                            <i class="bi bi-info-circle"></i> Art. 47: Protokoll an Eigentümer <strong>und</strong> zuständige Gemeinde senden.
+                        </small>
+
+                        {{-- Betreff + Text --}}
+                        <label class="ab-label">Betreff <span class="ab-label-it">oggetto</span></label>
+                        <input type="text" class="form-control mb-3" wire:model="emailBetreff">
+
+                        <label class="ab-label">Nachricht <span class="ab-label-it">messaggio</span></label>
+                        <textarea class="form-control" rows="12" wire:model="emailText" style="font-size: .9rem;"></textarea>
+
+                        @if($protokollId)
+                            <div class="ab-anhang mt-3">
+                                <i class="bi bi-file-earmark-pdf-fill text-danger fs-4"></i>
+                                <div class="flex-grow-1">
+                                    <div class="fw-semibold small">Anhang / allegato</div>
+                                    <small class="text-muted">Abnahmeprotokoll als PDF</small>
+                                </div>
+                                <a href="{{ route('abnahme.pdf', $protokollId) }}" target="_blank" class="btn btn-sm btn-outline-secondary">
+                                    <i class="bi bi-eye"></i> Vorschau
+                                </a>
+                            </div>
+                        @endif
+                    </div>
+
+                    <div class="modal-footer">
+                        @php $anzahlAktiv = collect($emailEmpfaenger)->where('aktiv', true)->count(); @endphp
+                        <button type="button" class="btn btn-outline-secondary" wire:click="emailSchliessen">Abbrechen</button>
+                        <button type="button" class="btn btn-success px-4" wire:click="emailSenden"
+                                wire:loading.attr="disabled" wire:target="emailSenden" @disabled($anzahlAktiv === 0)>
+                            <span wire:loading.remove wire:target="emailSenden"><i class="bi bi-send"></i></span>
+                            <span wire:loading wire:target="emailSenden" class="spinner-border spinner-border-sm"></span>
+                            <span class="ms-1">Senden{{ $anzahlAktiv ? ' an ' . $anzahlAktiv : '' }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
 
     <style>
         .abnahme { --ab-blau: #1f3b63; --ab-blau-hell: #e9eef5; }
@@ -457,6 +549,15 @@
         }
         .ab-gespeichert { animation: abFade 3s forwards; }
         @keyframes abFade { 0%,70% { opacity: 1; } 100% { opacity: 0; } }
+
+        /* E-Mail Modal */
+        .ab-modal-kopf { background: linear-gradient(135deg, #1f3b63 0%, #2d5a8f 100%); color: #fff; }
+        .ab-empfaenger { border: 1px solid #e9ecef; border-radius: .6rem; overflow: hidden; }
+        .ab-empfaenger-zeile { display: flex; align-items: center; gap: .6rem; padding: .5rem .75rem; border-bottom: 1px solid #f1f3f5; }
+        .ab-empfaenger-zeile:last-child { border-bottom: none; }
+        .ab-empfaenger-zeile:hover { background: #f8f9fb; }
+        .ab-empfaenger-zeile .form-check-input { width: 2.4em; height: 1.3em; cursor: pointer; }
+        .ab-anhang { display: flex; align-items: center; gap: .75rem; background: #f8f9fb; border: 1px dashed #ced4da; border-radius: .6rem; padding: .6rem .8rem; }
 
         /* Mobile */
         @media (max-width: 767.98px) {

@@ -6,3 +6,6 @@
 @else
     <span class="badge bg-danger"><i class="bi bi-x-lg"></i> nicht geeignet</span>
 @endif
+@if($p->versendet_am)
+    <i class="bi bi-envelope-check text-success ms-1" title="versendet {{ $p->versendet_am->format('d.m.Y H:i') }} an {{ $p->versendet_an }}"></i>
+@endif

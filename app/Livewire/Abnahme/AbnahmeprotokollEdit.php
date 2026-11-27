@@ -6,7 +6,10 @@ namespace App\Livewire\Abnahme;
 use App\Models\Abnahmeprotokoll;
 use App\Models\Adresse;
 use App\Models\Gebaeude;
+use App\Models\Unternehmensprofil;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Component;
 
 class AbnahmeprotokollEdit extends Component
@@ -23,6 +26,14 @@ class AbnahmeprotokollEdit extends Component
 
     public ?string $meldung = null;
     public ?string $fehler = null;
+
+    /** E-Mail-Versand */
+    public bool $zeigeEmail = false;
+    public array $emailEmpfaenger = [];   // [['email'=>..., 'name'=>..., 'aktiv'=>bool], ...]
+    public string $neueEmail = '';
+    public string $emailBetreff = '';
+    public string $emailText = '';
+    public ?string $emailFehler = null;
 
     // ═══════════════════════════════════════════════════════════
     // 🚀 MOUNT
@@ -212,6 +223,208 @@ class AbnahmeprotokollEdit extends Component
     }
 
     // ═══════════════════════════════════════════════════════════
+    // ✉️ E-MAIL VERSAND
+    // ═══════════════════════════════════════════════════════════
+
+    public function emailOeffnen(): void
+    {
+        if (!$this->protokollId) {
+            $this->fehler = 'Bitte das Protokoll zuerst speichern.';
+            return;
+        }
+
+        // Vorher speichern, damit das PDF aktuell ist
+        $this->speichern();
+        if ($this->fehler) {
+            return;
+        }
+
+        $p = Abnahmeprotokoll::with(['gebaeude.rechnungsempfaenger', 'gebaeude.postadresse', 'installateur'])
+            ->findOrFail($this->protokollId);
+        $g = $p->gebaeude;
+
+        // Empfänger-Vorschläge sammeln (doppelte E-Mails nur einmal)
+        $vorschlaege = [];
+        $hinzu = function (?string $email, string $name, bool $aktiv) use (&$vorschlaege) {
+            $email = trim((string) $email);
+            if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                return;
+            }
+            $key = mb_strtolower($email);
+            if (!isset($vorschlaege[$key])) {
+                $vorschlaege[$key] = ['email' => $email, 'name' => $name, 'aktiv' => $aktiv];
+            }
+        };
+
+        $re = $g?->rechnungsempfaenger;
+        $hinzu($re?->email, 'Besitzer · ' . ($re?->name ?? ''), true);
+        $hinzu($re?->email_zweit, 'Besitzer (2. E-Mail)', false);
+        $hinzu($re?->pec, 'Besitzer (PEC)', false);
+
+        $pa = $g?->postadresse;
+        if ($pa && $pa->id !== $re?->id) {
+            $hinzu($pa->email, 'Postadresse · ' . $pa->name, false);
+        }
+
+        $hinzu($g?->email, 'Gebäude', false);
+        $hinzu($p->installateur?->email, 'Installateur · ' . ($p->installateur?->name ?? ''), false);
+
+        $this->emailEmpfaenger = array_values($vorschlaege);
+        $this->neueEmail = '';
+        $this->emailFehler = null;
+
+        // Betreff + Text
+        $nr = $p->pruefung_nr ?: $p->id;
+        $ort = trim(($p->st_anschrift ?? '') . ', ' . ($p->st_wohnort ?? ''), ', ');
+        $this->emailBetreff = "Abnahmeprotokoll / Verbale di collaudo Nr. {$nr}" . ($ort ? " – {$ort}" : '');
+
+        $profil = Unternehmensprofil::first();
+        $ergebnisDe = $p->ergebnis ? explode('/', $p->ergebnis)[0] : '';
+        $ergebnisIt = $p->ergebnis ? (explode('/', $p->ergebnis)[1] ?? '') : '';
+
+        $this->emailText =
+            "Sehr geehrte Damen und Herren,\n\n"
+            . "anbei erhalten Sie das Abnahmeprotokoll (Technischer Bericht) Nr. {$nr}"
+            . ($ort ? " für die Abgasanlage in {$ort}" : '') . "."
+            . ($ergebnisDe ? "\nErgebnis: {$ergebnisDe}." : '')
+            . "\n\nGemäß Art. 47 des D.LH Nr. 27/2009 ist das Protokoll dem Eigentümer und der zuständigen Gemeinde zu übermitteln."
+            . "\n\nMit freundlichen Grüßen"
+            . "\n\n────────────────\n\n"
+            . "Gentili Signore e Signori,\n\n"
+            . "in allegato trasmettiamo il verbale di collaudo (relazione tecnica) n. {$nr}"
+            . ($ort ? " relativo al sistema di evacuazione fumi in {$ort}" : '') . "."
+            . ($ergebnisIt ? "\nRisultato: " . trim($ergebnisIt) . "." : '')
+            . "\n\nAi sensi dell'art. 47 del D.P.P. n. 27/2009 il verbale va consegnato al proprietario e al comune competente."
+            . "\n\nCordiali saluti"
+            . ($profil?->email_signatur ? "\n\n" . $profil->email_signatur : '');
+
+        $this->zeigeEmail = true;
+    }
+
+    public function emailSchliessen(): void
+    {
+        $this->zeigeEmail = false;
+        $this->emailFehler = null;
+    }
+
+    public function empfaengerHinzufuegen(): void
+    {
+        $email = trim($this->neueEmail);
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $this->emailFehler = 'Ungültige E-Mail-Adresse: ' . $email;
+            return;
+        }
+
+        foreach ($this->emailEmpfaenger as $e) {
+            if (mb_strtolower($e['email']) === mb_strtolower($email)) {
+                $this->emailFehler = 'Adresse ist bereits in der Liste.';
+                return;
+            }
+        }
+
+        $this->emailEmpfaenger[] = ['email' => $email, 'name' => 'manuell', 'aktiv' => true];
+        $this->neueEmail = '';
+        $this->emailFehler = null;
+    }
+
+    public function empfaengerEntfernen(int $index): void
+    {
+        unset($this->emailEmpfaenger[$index]);
+        $this->emailEmpfaenger = array_values($this->emailEmpfaenger);
+    }
+
+    public function emailSenden(): void
+    {
+        $this->emailFehler = null;
+
+        // Noch nicht hinzugefügte Adresse im Eingabefeld mitnehmen
+        if (trim($this->neueEmail) !== '') {
+            $this->empfaengerHinzufuegen();
+            if ($this->emailFehler) {
+                return;
+            }
+        }
+
+        $empfaenger = collect($this->emailEmpfaenger)
+            ->filter(fn ($e) => !empty($e['aktiv']))
+            ->pluck('email')
+            ->values()
+            ->all();
+
+        if (empty($empfaenger)) {
+            $this->emailFehler = 'Bitte mindestens einen Empfänger auswählen.';
+            return;
+        }
+        if (trim($this->emailBetreff) === '') {
+            $this->emailFehler = 'Betreff fehlt.';
+            return;
+        }
+
+        $profil = Unternehmensprofil::first();
+        if (!$profil || !$profil->hatSmtpKonfiguration()) {
+            $this->emailFehler = 'SMTP-Konfiguration fehlt im Unternehmensprofil.';
+            return;
+        }
+
+        try {
+            $p = Abnahmeprotokoll::with('gebaeude')->findOrFail($this->protokollId);
+
+            $pdfInhalt = $p->pdf()->output();
+            $dateiname = $p->pdfDateiname();
+
+            $mailerName = 'abnahme_smtp';
+            Config::set("mail.mailers.{$mailerName}", [
+                'transport'  => 'smtp',
+                'host'       => $profil->smtp_host,
+                'port'       => $profil->smtp_port,
+                'encryption' => $profil->smtp_verschluesselung ?: 'tls',
+                'username'   => $profil->smtp_benutzername,
+                'password'   => $profil->smtp_passwort,
+                'timeout'    => 30,
+            ]);
+
+            $absenderEmail = $profil->smtp_benutzername;
+            $absenderName  = $profil->smtp_absender_name ?: $profil->firmenname;
+            $betreff = $this->emailBetreff;
+            $text    = $this->emailText;
+
+            Mail::mailer($mailerName)->send([], [], function ($message) use (
+                $empfaenger, $absenderEmail, $absenderName, $betreff, $text, $pdfInhalt, $dateiname, $profil
+            ) {
+                $message->to($empfaenger)
+                    ->from($absenderEmail, $absenderName)
+                    ->subject($betreff)
+                    ->text($text)
+                    ->attachData($pdfInhalt, $dateiname, ['mime' => 'application/pdf']);
+
+                if ($profil->email_cc) {
+                    $message->cc($profil->email_cc);
+                }
+                if ($profil->email_bcc) {
+                    $message->bcc($profil->email_bcc);
+                }
+            });
+
+            $p->update([
+                'versendet_am' => now(),
+                'versendet_an' => implode(', ', $empfaenger),
+            ]);
+
+            Log::info('Abnahmeprotokoll versendet', ['id' => $p->id, 'an' => $empfaenger]);
+
+            $this->zeigeEmail = false;
+            $this->meldung = 'E-Mail gesendet an ' . implode(', ', $empfaenger);
+        } catch (\Throwable $e) {
+            Log::error('Abnahmeprotokoll E-Mail fehlgeschlagen', [
+                'id'     => $this->protokollId,
+                'fehler' => $e->getMessage(),
+            ]);
+            $this->emailFehler = 'Versand fehlgeschlagen: ' . $e->getMessage();
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
     // 🖼️ RENDER
     // ═══════════════════════════════════════════════════════════
 
@@ -229,6 +442,9 @@ class AbnahmeprotokollEdit extends Component
             'gebaeude'    => Gebaeude::find($this->gebaeudeId),
             'optionen'    => Abnahmeprotokoll::OPTIONEN,
             'instTreffer' => $instTreffer,
+            'versand'     => $this->protokollId
+                ? Abnahmeprotokoll::select('versendet_am', 'versendet_an')->find($this->protokollId)
+                : null,
         ])->extends('layouts.app')->section('content');
     }
 }
