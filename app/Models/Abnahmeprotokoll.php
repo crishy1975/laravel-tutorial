@@ -193,6 +193,24 @@ class Abnahmeprotokoll extends Model
         return $this->ergebnis === self::OPTIONEN['ergebnis'][0];
     }
 
+    /**
+     * Bootstrap-Farbe für einen Auswahlwert (für Buttons/Badges)
+     * success = gut, danger = schlecht, secondary = neutral
+     */
+    public static function wertFarbe(?string $wert): string
+    {
+        if (!$wert) {
+            return 'secondary';
+        }
+        if (preg_match('/^(positiv|ja\/|keine sichtbaren|geeignet|vorhanden\/)/u', $wert)) {
+            return 'success';
+        }
+        if (preg_match('/^(negativ|nein\/|sichtbare|nicht geeignet|nicht ausreichend)/u', $wert)) {
+            return 'danger';
+        }
+        return 'secondary';
+    }
+
     /** Standort-Daten (2.2) aus dem Gebäude */
     public static function standortAusGebaeude(Gebaeude $g): array
     {
