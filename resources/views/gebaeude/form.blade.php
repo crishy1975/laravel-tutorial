@@ -142,6 +142,17 @@
               @endif
             </button>
           </li>
+          {{-- ⭐ NEU: Abnahme-Tab --}}
+          <li class="nav-item" role="presentation">
+            <button class="nav-link px-2 px-md-3" id="tab-abnahme" data-bs-toggle="tab"
+              data-bs-target="#content-abnahme" type="button" role="tab">
+              <i class="bi bi-clipboard-check"></i>
+              <span class="d-none d-md-inline ms-1">Abnahme</span>
+              @if(!empty($gebaeude->id) && $gebaeude->abnahmeprotokolle->count() > 0)
+                <span class="badge bg-secondary ms-1">{{ $gebaeude->abnahmeprotokolle->count() }}</span>
+              @endif
+            </button>
+          </li>
           {{-- Protokoll-Tab --}}
           <li class="nav-item" role="presentation">
             <button class="nav-link px-2 px-md-3" id="tab-protokoll" data-bs-toggle="tab"
@@ -209,6 +220,10 @@
         {{-- ⭐ NEU: Dokumente Tab-Content --}}
         <div class="tab-pane fade" id="content-dokumente" role="tabpanel">
           @include('gebaeude-dokumente._dokumente', ['gebaeude' => $gebaeude])
+        </div>
+        {{-- ⭐ NEU: Abnahme Tab-Content --}}
+        <div class="tab-pane fade" id="content-abnahme" role="tabpanel">
+          @include('gebaeude.partials._abnahme', ['gebaeude' => $gebaeude])
         </div>
         {{-- Protokoll Tab-Content --}}
         <div class="tab-pane fade" id="content-protokoll" role="tabpanel">

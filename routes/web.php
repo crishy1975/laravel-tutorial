@@ -1,8 +1,10 @@
 <?php
+// Pfad: routes/web.php
 
 use Illuminate\Support\Facades\Route;
 
 /* ===== Controller Imports ===== */
+use App\Http\Controllers\AbnahmeprotokollPdfController;
 use App\Http\Controllers\AdresseController;
 use App\Http\Controllers\AngebotController;
 use App\Http\Controllers\ArbeitsberichtController;
@@ -37,6 +39,8 @@ use App\Livewire\Messungen\ImportMessungen;
 use App\Livewire\Messungen\MessungenListe;
 use App\Livewire\Messungen\MessungEdit;
 use App\Livewire\Messungen\AmtImport;
+use App\Livewire\Abnahme\AbnahmeprotokollListe;
+use App\Livewire\Abnahme\AbnahmeprotokollEdit;
 
 
 
@@ -547,6 +551,15 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::put('/{textvorschlag}', [TextvorschlagController::class, 'update'])->name('update');
         Route::delete('/{textvorschlag}', [TextvorschlagController::class, 'destroy'])->name('destroy');
         Route::patch('/{textvorschlag}/toggle', [TextvorschlagController::class, 'toggleAktiv'])->name('toggle');
+    });
+
+
+    // ==================== Abnahmeprotokolle (Technischer Bericht) ====================
+    Route::prefix('abnahme')->name('abnahme.')->group(function () {
+        Route::get('/', AbnahmeprotokollListe::class)->name('index');
+        Route::get('/neu', AbnahmeprotokollEdit::class)->name('neu');               // ?gebaeude=ID
+        Route::get('/{id}', AbnahmeprotokollEdit::class)->whereNumber('id')->name('edit');
+        Route::get('/{id}/pdf', [AbnahmeprotokollPdfController::class, 'show'])->whereNumber('id')->name('pdf');
     });
 
 

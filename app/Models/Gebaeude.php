@@ -1,4 +1,5 @@
 <?php
+// Pfad: app/Models/Gebaeude.php
 
 namespace App\Models;
 
@@ -341,6 +342,16 @@ class Gebaeude extends Model
     public function rechnungen(): HasMany
     {
         return $this->hasMany(Rechnung::class);
+    }
+
+    /**
+     * Abnahmeprotokolle (Technischer Bericht) dieses Gebaeudes
+     */
+    public function abnahmeprotokolle(): HasMany
+    {
+        return $this->hasMany(Abnahmeprotokoll::class, 'gebaeude_id')
+            ->orderByDesc('datum')
+            ->orderByDesc('id');
     }
 
     /**

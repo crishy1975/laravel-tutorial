@@ -1,4 +1,5 @@
 <?php
+// Pfad: app/Services/FatturaXmlGenerator.php
 
 namespace App\Services;
 
@@ -364,10 +365,12 @@ class FatturaXmlGenerator
             $contatti = $this->createElement('Contatti', $cedente);
             
             if ($this->profil->telefon) {
-                // ⭐ FIX 4: Telefon max 12 Zeichen (5-12)
-                $telefon = preg_replace('/[^0-9+]/', '', $this->profil->telefon); // Nur Ziffern + Plus
-                $telefon = substr($telefon, 0, 12); // Max 12 Zeichen
-                $this->addElement('Telefono', $contatti, $telefon);
+                // ⭐ FIX: Telefon 5-12 Zeichen – italienische Ländervorwahl entfernen
+                // statt abschneiden ("+39 338 4693481" ergab vorher "+39338469348")
+                $telefon = $this->formatTelefono($this->profil->telefon);
+                if ($telefon) {
+                    $this->addElement('Telefono', $contatti, $telefon);
+                }
             }
             
             if ($this->profil->email) {
@@ -636,8 +639,14 @@ class FatturaXmlGenerator
      */
     protected function buildDatiOrdineAcquisto(DOMElement $parent): void
     {
-        // Nur erstellen wenn mindestens CUP, CIG oder Codice Commessa vorhanden
-        if (!$this->rechnung->cup && !$this->rechnung->cig && !$this->rechnung->codice_commessa) {
+        // ⭐ FIX: Auch erstellen wenn NUR eine Auftrags-ID vorhanden ist
+        // (vorher wurde die Auftrags-ID ohne CUP/CIG/Commessa komplett ignoriert)
+        if (
+            !$this->rechnung->auftrag_id
+            && !$this->rechnung->cup
+            && !$this->rechnung->cig
+            && !$this->rechnung->codice_commessa
+        ) {
             return;
         }
 
@@ -652,15 +661,12 @@ class FatturaXmlGenerator
         $datiOrdine = $this->createElement('DatiOrdineAcquisto', $parent);
 
         // 1. RiferimentoNumeroLinea (optional)
-        $this->addElement('RiferimentoNumeroLinea', $datiOrdine, '1');
+        // ⭐ ENTFERNT: Ohne RiferimentoNumeroLinea gilt der Auftrag für die GANZE Rechnung.
+        // Vorher war er fest auf Zeile 1 bezogen.
 
-        // 2. IdDocumento (PFLICHTFELD!)
-        // ⭐ FIX: IdDocumento ist PFLICHT wenn DatiOrdineAcquisto existiert!
-        // Verwende auftrag_id oder Rechnungsnummer als Fallback
-        $idDocumento = $this->rechnung->auftrag_id 
-            ?? $this->rechnung->rechnungsnummer 
-            ?? 'N/A';
-        $this->addElement('IdDocumento', $datiOrdine, $idDocumento);
+        // 2. IdDocumento (PFLICHTFELD, max. 20 Zeichen)
+        $idDocumento = trim((string) ($this->rechnung->auftrag_id ?: $this->rechnung->rechnungsnummer ?: 'N/A'));
+        $this->addElement('IdDocumento', $datiOrdine, mb_substr($idDocumento, 0, 20));
 
         // 3. Data (optional) - Auftragsdatum falls vorhanden
         if ($this->rechnung->auftrag_datum) {
@@ -1053,6 +1059,38 @@ class FatturaXmlGenerator
         $value = preg_replace('/[^\x20-\x7E\xA0-\xFF]/u', '', $value);
 
         return $value;
+    }
+
+    /**
+     * ⭐ NEU: Formatiert Telefonnummer für FatturaPA (TelFaxType: 5-12 Zeichen)
+     *
+     * - Entfernt Leerzeichen, Punkte, Bindestriche, Klammern
+     * - Entfernt italienische Vorwahl +39 / 0039 (bei italienischen Nummern unnötig)
+     * - Schneidet NIE Ziffern ab – zu lange Nummern werden weggelassen
+     *
+     * Beispiel: "+39 338 4693481" → "3384693481"
+     */
+    protected function formatTelefono(?string $telefon): ?string
+    {
+        if (!$telefon) {
+            return null;
+        }
+
+        $nummer = preg_replace('/[^0-9+]/', '', $telefon);
+
+        // Italienische Ländervorwahl entfernen
+        $nummer = preg_replace('/^(\+39|0039)/', '', $nummer);
+
+        $len = strlen($nummer);
+        if ($len < 5 || $len > 12) {
+            Log::warning('FatturaPA: Telefonnummer ungültig, wird weggelassen', [
+                'telefon' => $telefon,
+                'normalisiert' => $nummer,
+            ]);
+            return null;
+        }
+
+        return $nummer;
     }
 
     protected function formatAmount($amount): string
