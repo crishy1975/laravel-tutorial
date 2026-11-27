@@ -6,6 +6,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Support\Str;
 
 class Abnahmeprotokoll extends Model
 {
@@ -160,6 +162,8 @@ class Abnahmeprotokoll extends Model
         'gebaeude_id',
         'installateur_adresse_id',
         'user_id',
+        'versendet_am',
+        'versendet_an',
         ...self::FELDER,
     ];
 
@@ -167,6 +171,7 @@ class Abnahmeprotokoll extends Model
         'datum'             => 'date',
         'konf_kamin_datum'  => 'date',
         'konf_geraet_datum' => 'date',
+        'versendet_am'      => 'datetime',
     ];
 
     // ═══════════════════════════════════════════════════════════
@@ -231,6 +236,34 @@ class Abnahmeprotokoll extends Model
             'bes_anschrift' => $a ? trim(($a->strasse ?? '') . ' ' . ($a->hausnummer ?? '')) : '',
             'bes_wohnort'   => $a ? trim(($a->plz ?? '') . ' ' . ($a->wohnort ?? '')) : '',
         ];
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // 📄 PDF (für Anzeige UND E-Mail-Anhang)
+    // ═══════════════════════════════════════════════════════════
+
+    /** DomPDF-Instanz */
+    public function pdf()
+    {
+        $this->loadMissing('gebaeude');
+
+        return Pdf::loadView('abnahme.pdf', ['p' => $this])
+            ->setPaper('a4', 'portrait')
+            ->setOption('defaultFont', 'DejaVu Sans')
+            ->setOption('isRemoteEnabled', false);
+    }
+
+    /** Dateiname, z.B. abnahme_gam12_007-2026_a1.pdf */
+    public function pdfDateiname(): string
+    {
+        $teile = array_filter([
+            'Abnahme',
+            $this->gebaeude?->codex,
+            $this->pruefung_nr ? str_replace('/', '-', $this->pruefung_nr) : null,
+            'A' . ($this->abgasanlage_nr ?: '1'),
+        ]);
+
+        return Str::slug(implode('_', $teile), '_') . '.pdf';
     }
 
     /** Nächste Prüfnummer im Jahr, z.B. "007/2026" */
