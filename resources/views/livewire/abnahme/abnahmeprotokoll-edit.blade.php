@@ -1,317 +1,471 @@
 {{-- Pfad: resources/views/livewire/abnahme/abnahmeprotokoll-edit.blade.php --}}
 @php
     /**
-     * Feld-Definitionen: [feld, Label DE/IT, typ, spaltenbreite md]
+     * Feld-Definitionen: [feld, "Label DE / Label IT", typ, spaltenbreite md]
      * typ: text | number | textarea | select | date
+     * Selects mit ≤ 4 kurzen Optionen werden automatisch als Buttons dargestellt.
      */
-    $abschnitte = [
-        '1. Ergebnis der Abgasanlage / Risultato del sistema di evacuazione' => [
-            ['ergebnis',           'Ergebnis / Risultato',              'select', 4],
-            ['abgasanlage_nr',     'Nummer Abgasanlage / n. sistema',   'number', 2],
-            ['abgasanlage_von',    'von / di',                          'number', 2],
-            ['ergebnis_bemerkung', 'Bemerkung / descrizione',           'textarea', 12],
-        ],
-        '3.1 Gerät / Apparecchio' => [
-            ['geraet_anzahl',      'Anzahl Geräte / n. apparecchi',     'number', 2],
-            ['geraet_leistung_kw', 'Leistung kW / potenzialità kW',     'text', 2],
-            ['brennstoff',         'Brennstoff / combustibile',         'select', 4],
-            ['geraet_typ',         'Typ / tipo',                        'select', 4],
-            ['verwendung',         'Verwendung / utilizzo',             'select', 4],
-        ],
-        '3.2 Abgasanlage / Sistema di evacuazione fumi' => [
-            ['kamin_zustand',   'Zustand / stato',                    'select', 4],
-            ['kamin_typ',       'Typ / tipo',                         'select', 4],
-            ['norm',            'Angewandte Norm / Normativa applicata', 'select', 4],
-            ['laenge_m',        'Länge m / lunghezza m',              'text', 2],
-            ['durchmesser_mm',  'Durchmesser mm / diametro mm',       'text', 2],
-            ['kamin_bemerkung', 'Bemerkung / annotazione',            'textarea', 8],
-        ],
-        '3.3 Material / Materiale' => [
-            ['mat_innen',      'Innere Schicht / parete interna',                     'select', 4],
-            ['mat_aussen',     'Äußere Schicht / parete esterna',                     'select', 4],
-            ['mat_isolierung', 'Isolierung, mittlere Schicht / isolamento, strato intermedio', 'select', 4],
-            ['mat_bemerkung',  'Bemerkung / annotazione',                             'textarea', 12],
-        ],
+    $teil3a = [
+        ['3.1', '3.1 Gerät / Apparecchio raccordato', 'bi-fire', [
+            ['geraet_anzahl',      'Anzahl Geräte / n. apparecchi',     'number', 3],
+            ['geraet_leistung_kw', 'Leistung kW / potenzialità kW',     'text', 3],
+            ['brennstoff',         'Brennstoff / combustibile',         'select', 6],
+            ['geraet_typ',         'Typ / tipo',                        'select', 6],
+            ['verwendung',         'Verwendung / utilizzo',             'select', 6],
+        ]],
+        ['3.2', '3.2 Abgasanlage / Sistema di evacuazione fumi', 'bi-bricks', [
+            ['kamin_zustand',   'Zustand / stato',                       'select', 12],
+            ['kamin_typ',       'Typ / tipo',                            'select', 6],
+            ['norm',            'Angewandte Norm / normativa applicata', 'select', 6],
+            ['laenge_m',        'Länge m / lunghezza m',                 'text', 3],
+            ['durchmesser_mm',  'Durchmesser mm / diametro mm',          'text', 3],
+            ['kamin_bemerkung', 'Bemerkung / annotazione',               'textarea', 6],
+        ]],
+        ['3.3', '3.3 Material / Materiale del camino', 'bi-layers', [
+            ['mat_innen',      'Innere Schicht / parete interna',           'select', 4],
+            ['mat_aussen',     'Äußere Schicht / parete esterna',           'select', 4],
+            ['mat_isolierung', 'Isolierung / isolamento, strato intermedio', 'select', 4],
+            ['mat_bemerkung',  'Bemerkung / annotazione',                   'textarea', 12],
+        ]],
     ];
 
-    $abschnitte2 = [
-        '3.5 Konformitätserklärung Kamin / Dichiarazione di conformità camino' => [
-            ['konf_kamin_vorhanden', 'Vorhanden / presente',             'select', 2],
-            ['konf_kamin_nr',        'Nr. / n.',                         'text', 2],
-            ['konf_kamin_datum',     'Datum / data',                     'date', 3],
-            ['konf_kamin_von',       'ausgestellt von / rilasciata da',  'text', 5],
-        ],
-        '3.6 Konformitätserklärung Feuerstätte / Dichiarazione di conformità impianto' => [
-            ['konf_geraet_vorhanden', 'Vorhanden / presente',            'select', 2],
+    $teil3b = [
+        ['3.5', '3.5 Konformität Kamin / Dichiarazione di conformità camino', 'bi-patch-check', [
+            ['konf_kamin_vorhanden', 'Vorhanden / presente',            'select', 4],
+            ['konf_kamin_nr',        'Nr. / n.',                        'text', 2],
+            ['konf_kamin_datum',     'Datum / data',                    'date', 2],
+            ['konf_kamin_von',       'ausgestellt von / rilasciata da', 'text', 4],
+        ]],
+        ['3.6', '3.6 Konformität Feuerstätte / Dichiarazione di conformità impianto', 'bi-patch-check', [
+            ['konf_geraet_vorhanden', 'Vorhanden / presente',            'select', 4],
             ['konf_geraet_nr',        'Nr. / n.',                        'text', 2],
-            ['konf_geraet_datum',     'Datum / data',                    'date', 3],
-            ['konf_geraet_von',       'ausgestellt von / rilasciata da', 'text', 5],
-        ],
-        '3.7 Zulassung / Certificazione' => [
-            ['zul_temp_c',         'max. Durchschnittstemp. °C / temp. media mass. °C',  'text', 3],
-            ['zul_betriebsweise',  'Betriebsweise / funzione',                           'select', 3],
-            ['zul_abstand_mm',     'Abstand brennb. Mat. mm / distanza mat. comb. mm',   'text', 3],
-            ['zul_ausbrandsicher', 'Ausbrandsicher / resistente al fuoco',               'select', 3],
-            ['zul_kondensat',      'Kondensatbeständig / resistente all\'umido',         'select', 6],
+            ['konf_geraet_datum',     'Datum / data',                    'date', 2],
+            ['konf_geraet_von',       'ausgestellt von / rilasciata da', 'text', 4],
+        ]],
+        ['3.7', '3.7 Zulassung / Certificazione', 'bi-award', [
+            ['zul_temp_c',         'max. Durchschnittstemp. °C / temp. media mass. °C', 'text', 3],
+            ['zul_abstand_mm',     'Abstand brennb. Material mm / distanza mat. comb. mm', 'text', 3],
             ['zul_kennzeichnung',  'Kennzeichnung / designazione',                       'text', 6],
-        ],
-        '4.1 Ergebnisse der Überprüfung / Risultati del controllo' => [
-            ['erg_struktur',        'Strukturelle Eigenschaften / caratteristiche strutturali', 'select', 4],
-            ['erg_zuluft',          'Zuluft / aerazione',                                       'select', 4],
-            ['erg_dichtheit',       'Dichtheit / tenuta',                                       'select', 4],
-            ['erg_innenbeschau',    'Innenbeschau / videoispezione',                            'select', 4],
-            ['erg_sicherheit_dach', 'Sicherheitsvorrichtung Dach / dispositivi anticaduta',     'select', 4],
+            ['zul_betriebsweise',  'Betriebsweise / funzione',                           'select', 6],
+            ['zul_ausbrandsicher', 'Ausbrandsicher / resistente al fuoco',               'select', 6],
+            ['zul_kondensat',      'Kondensatbeständig / resistente all\'umido',         'select', 12],
+        ]],
+        ['4', '4. Ergebnisse der Überprüfung / Risultati del controllo', 'bi-clipboard2-pulse', [
+            ['erg_struktur',        'Strukturelle Eigenschaften / caratteristiche strutturali', 'select', 12],
+            ['erg_zuluft',          'Zuluft / aerazione',                                       'select', 12],
+            ['erg_dichtheit',       'Dichtheit / tenuta',                                       'select', 12],
+            ['erg_innenbeschau',    'Innenbeschau / videoispezione',                            'select', 12],
+            ['erg_sicherheit_dach', 'Absturzsicherung Dach / dispositivi anticaduta sul tetto', 'select', 12],
             ['datum',               'Datum / data',                                             'date', 4],
-            ['erg_bemerkung',       'Bemerkung / note',                                         'textarea', 12],
-        ],
-        '6. Anlage / Allegato' => [
+            ['erg_bemerkung',       'Bemerkung / note',                                         'textarea', 8],
+        ]],
+        ['6', '6. Anlage / Allegato', 'bi-paperclip', [
             ['anlage_text', 'Anlage / allegato', 'textarea', 12],
-        ],
+        ]],
+    ];
+
+    // Fortschritt: ausgefüllte Auswahlfelder
+    $auswahlFelder = array_keys($optionen);
+    $gefuellt = collect($auswahlFelder)->filter(fn ($k) => ($f[$k] ?? '') !== '')->count();
+    $gesamt = count($auswahlFelder);
+    $prozent = $gesamt ? round($gefuellt / $gesamt * 100) : 0;
+
+    $ergebnis = $f['ergebnis'] ?? '';
+    $ergebnisFarbe = \App\Models\Abnahmeprotokoll::wertFarbe($ergebnis);
+
+    $navi = [
+        '1' => 'Ergebnis', '2' => 'Personen', '3-1' => 'Gerät', '3-2' => 'Kamin', '3-3' => 'Material',
+        '3-4' => 'Installateur', '3-5' => 'Konformität', '3-7' => 'Zulassung', '4' => 'Prüfung', '6' => 'Anlage',
     ];
 @endphp
 
-<div class="container-fluid px-2 px-md-3">
-    <div class="card shadow-sm border-0">
+<div class="container-fluid px-2 px-md-3 pb-5 abnahme">
 
-        {{-- Header --}}
-        <div class="card-header bg-white py-2 py-md-3">
-            <div class="d-flex justify-content-between align-items-center gap-2">
-                <div class="min-width-0">
-                    <h4 class="mb-0 fs-5">
-                        <i class="bi bi-clipboard-check"></i>
-                        <span class="d-none d-sm-inline">Technischer Bericht / Relazione tecnica</span>
-                        <span class="d-sm-none">Abnahme</span>
-                        @if($protokollId)
-                            <small class="text-muted">#{{ $protokollId }}</small>
-                        @endif
-                    </h4>
-                    @if($gebaeude)
-                        <a href="{{ route('gebaeude.edit', $gebaeude->id) }}" class="small text-decoration-none">
-                            <i class="bi bi-building"></i>
-                            {{ $gebaeude->codex }} – {{ $gebaeude->gebaeude_name }} · {{ $gebaeude->adresse_kurz }}
-                        </a>
-                    @endif
+    {{-- ═══ HERO ═══ --}}
+    <div class="ab-hero mb-3">
+        <div class="d-flex justify-content-between align-items-start gap-3">
+            <div class="min-width-0">
+                <div class="ab-hero-label">
+                    <i class="bi bi-clipboard-check"></i> Technischer Bericht · Relazione tecnica
+                    @if($protokollId) <span class="opacity-75">#{{ $protokollId }}</span> @endif
                 </div>
-                <a href="{{ route('abnahme.index') }}" class="btn btn-outline-secondary btn-sm">
-                    <i class="bi bi-list-ul"></i>
-                    <span class="d-none d-sm-inline">Liste</span>
+                @if($gebaeude)
+                    <h1 class="ab-hero-titel text-truncate">
+                        {{ $gebaeude->gebaeude_name ?: $gebaeude->adresse_kurz }}
+                    </h1>
+                    <a href="{{ route('gebaeude.edit', $gebaeude->id) }}" class="ab-hero-link">
+                        <i class="bi bi-building"></i>
+                        <strong>{{ $gebaeude->codex }}</strong> · {{ $gebaeude->adresse_kurz }}, {{ trim($gebaeude->plz . ' ' . $gebaeude->wohnort) }}
+                    </a>
+                @endif
+            </div>
+            <div class="d-flex flex-column align-items-end gap-2 flex-shrink-0">
+                <a href="{{ route('abnahme.index') }}" class="btn btn-light btn-sm">
+                    <i class="bi bi-list-ul"></i><span class="d-none d-sm-inline ms-1">Liste</span>
                 </a>
+                <span class="badge rounded-pill fs-6 bg-{{ $ergebnis ? $ergebnisFarbe : 'light text-dark' }}">
+                    @if(!$ergebnis) offen
+                    @elseif($ergebnisFarbe === 'success') <i class="bi bi-check-circle"></i> geeignet
+                    @else <i class="bi bi-x-circle"></i> nicht geeignet
+                    @endif
+                </span>
             </div>
         </div>
 
-        {{-- Meldungen --}}
-        @if(session('abnahme_meldung'))
-            <div class="alert alert-success py-2 mt-2 mx-2 mx-md-3 mb-0">
-                <i class="bi bi-check-circle-fill me-1"></i> {{ session('abnahme_meldung') }}
+        <div class="row g-2 mt-2 align-items-end">
+            <div class="col-6 col-md-3">
+                <label class="ab-hero-feld-label">Überprüfung Nr. · Verifica n.</label>
+                <input type="text" class="form-control form-control-sm ab-hero-input" wire:model="f.pruefung_nr">
             </div>
-        @endif
-        @if($meldung)
-            <div class="alert alert-success py-2 mt-2 mx-2 mx-md-3 mb-0" wire:key="meldung-{{ now()->timestamp }}">
-                <i class="bi bi-check-circle-fill me-1"></i> {{ $meldung }}
+            <div class="col-6 col-md-3">
+                <label class="ab-hero-feld-label">Datum · data</label>
+                <input type="date" class="form-control form-control-sm ab-hero-input" wire:model="f.datum">
             </div>
-        @endif
-        @if($fehler)
-            <div class="alert alert-danger py-2 mt-2 mx-2 mx-md-3 mb-0">
-                <i class="bi bi-x-circle-fill me-1"></i> {{ $fehler }}
-            </div>
-        @endif
-        @if($errors->any())
-            <div class="alert alert-danger py-2 mt-2 mx-2 mx-md-3 mb-0">
-                @foreach($errors->all() as $e)
-                    <div class="small">{{ $e }}</div>
-                @endforeach
-            </div>
-        @endif
-
-        <form wire:submit="speichern" class="p-2 p-md-3">
-
-            {{-- Kopf --}}
-            <div class="row g-2 mb-3">
-                <div class="col-6 col-md-3">
-                    <label class="form-label small mb-1">Überprüfung Nr. / Verifica n.</label>
-                    <input type="text" class="form-control form-control-sm" wire:model="f.pruefung_nr">
+            <div class="col-12 col-md-6">
+                <div class="d-flex justify-content-between ab-hero-feld-label">
+                    <span>Ausgefüllt</span><span>{{ $gefuellt }} / {{ $gesamt }}</span>
+                </div>
+                <div class="progress ab-progress">
+                    <div class="progress-bar bg-{{ $prozent == 100 ? 'success' : 'info' }}" style="width: {{ $prozent }}%"></div>
                 </div>
             </div>
-
-            {{-- Abschnitt 1 --}}
-            @foreach(array_slice($abschnitte, 0, 1, true) as $titel => $felder)
-                @include('livewire.abnahme._abschnitt', compact('titel', 'felder', 'optionen'))
-            @endforeach
-
-            {{-- Abschnitt 2: Erkennungsdaten --}}
-            <fieldset class="abnahme-abschnitt">
-                <legend>2. Allgemeine Erkennungsdaten / Dati identificativi</legend>
-
-                {{-- 2.1 Kaminkehrer --}}
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                    <span class="fw-semibold small">2.1 Kaminkehrer / Spazzacamino</span>
-                    <button type="button" class="btn btn-link btn-sm p-0" wire:click="kaminkehrerNeuLaden" title="Standardwerte laden">
-                        <i class="bi bi-arrow-repeat"></i>
-                    </button>
-                </div>
-                <div class="row g-2 mb-3">
-                    <div class="col-md-4"><input type="text" class="form-control form-control-sm" wire:model="f.kk_name" placeholder="Name / Nome"></div>
-                    <div class="col-md-4"><input type="text" class="form-control form-control-sm" wire:model="f.kk_anschrift" placeholder="Anschrift / Indirizzo"></div>
-                    <div class="col-md-4"><input type="text" class="form-control form-control-sm" wire:model="f.kk_wohnort" placeholder="Wohnort / Residenza"></div>
-                </div>
-
-                {{-- 2.2 Standort --}}
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                    <span class="fw-semibold small">2.2 Standort / Ubicazione dell'intervento</span>
-                    <button type="button" class="btn btn-link btn-sm p-0" wire:click="standortNeuLaden" title="Aus Gebäude neu laden">
-                        <i class="bi bi-arrow-repeat"></i> <span class="d-none d-sm-inline small">aus Gebäude</span>
-                    </button>
-                </div>
-                <div class="row g-2 mb-2">
-                    <div class="col-md-4"><input type="text" class="form-control form-control-sm" wire:model="f.st_name" placeholder="Name / Nome"></div>
-                    <div class="col-md-4"><input type="text" class="form-control form-control-sm" wire:model="f.st_anschrift" placeholder="Anschrift / Indirizzo"></div>
-                    <div class="col-md-4"><input type="text" class="form-control form-control-sm" wire:model="f.st_wohnort" placeholder="Wohnort / Residenza"></div>
-                </div>
-                <div class="row g-2 mb-3">
-                    <div class="col-md-4">
-                        <label class="form-label small mb-1">Bauparzelle / particella edificiale</label>
-                        <textarea class="form-control form-control-sm" rows="2" wire:model="f.st_bauparzelle"></textarea>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small mb-1">Baukonzession / concessione edilizia</label>
-                        <textarea class="form-control form-control-sm" rows="2" wire:model="f.st_baukonzession"></textarea>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small mb-1">Beschreibung / descrizione</label>
-                        <textarea class="form-control form-control-sm" rows="2" wire:model="f.st_beschreibung"></textarea>
-                    </div>
-                </div>
-
-                {{-- 2.3 Besitzer --}}
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                    <span class="fw-semibold small">2.3 Besitzer / Proprietario dell'impianto</span>
-                    <button type="button" class="btn btn-link btn-sm p-0" wire:click="besitzerNeuLaden" title="Aus Rechnungsempfänger neu laden">
-                        <i class="bi bi-arrow-repeat"></i> <span class="d-none d-sm-inline small">aus Rechnungsempfänger</span>
-                    </button>
-                </div>
-                <div class="row g-2">
-                    <div class="col-md-4"><input type="text" class="form-control form-control-sm" wire:model="f.bes_name" placeholder="Name / Nome"></div>
-                    <div class="col-md-4"><input type="text" class="form-control form-control-sm" wire:model="f.bes_anschrift" placeholder="Anschrift / Indirizzo"></div>
-                    <div class="col-md-4"><input type="text" class="form-control form-control-sm" wire:model="f.bes_wohnort" placeholder="Wohnort / Residenza"></div>
-                </div>
-            </fieldset>
-
-            {{-- Abschnitte 3.1 – 3.3 --}}
-            @foreach(array_slice($abschnitte, 1, null, true) as $titel => $felder)
-                @include('livewire.abnahme._abschnitt', compact('titel', 'felder', 'optionen'))
-            @endforeach
-
-            {{-- 3.4 Installationsfirma --}}
-            <fieldset class="abnahme-abschnitt">
-                <legend>3.4 Installationsfirma / Installatore del camino</legend>
-                <div class="row g-2">
-                    <div class="col-md-6 position-relative">
-                        <label class="form-label small mb-1">Aus Adressen suchen / cerca</label>
-                        <input type="text" class="form-control form-control-sm"
-                               wire:model.live.debounce.300ms="sucheInst"
-                               placeholder="mind. 2 Zeichen…" autocomplete="off">
-                        @if($instTreffer->isNotEmpty())
-                            <div class="list-group position-absolute w-100 shadow-sm abnahme-dropdown">
-                                @foreach($instTreffer as $a)
-                                    <button type="button" class="list-group-item list-group-item-action py-1 small"
-                                            wire:click="waehleInstallateur({{ $a->id }})"
-                                            wire:key="inst-{{ $a->id }}">
-                                        <strong>{{ $a->name }}</strong>
-                                        <span class="text-muted">· {{ trim($a->strasse . ' ' . $a->hausnummer) }}, {{ trim($a->plz . ' ' . $a->wohnort) }}</span>
-                                    </button>
-                                @endforeach
-                            </div>
-                        @elseif(mb_strlen(trim($sucheInst)) >= 2)
-                            <div class="small text-muted mt-1">Keine Treffer</div>
-                        @endif
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small mb-1">Name / Nome</label>
-                        <div class="input-group input-group-sm">
-                            <input type="text" class="form-control" wire:model="f.inst_name">
-                            @if($installateurId)
-                                <span class="input-group-text text-success" title="Mit Adresse verknüpft"><i class="bi bi-link-45deg"></i></span>
-                                <button type="button" class="btn btn-outline-secondary" wire:click="installateurEntfernen" title="Verknüpfung entfernen">
-                                    <i class="bi bi-x-lg"></i>
-                                </button>
-                            @endif
-                        </div>
-                    </div>
-                </div>
-            </fieldset>
-
-            {{-- Abschnitte 3.5 – 6 --}}
-            @foreach($abschnitte2 as $titel => $felder)
-                @include('livewire.abnahme._abschnitt', compact('titel', 'felder', 'optionen'))
-            @endforeach
-
-            {{-- Footer --}}
-            <div class="card-footer bg-white sticky-bottom-mobile py-2 px-0 mt-3">
-                <div class="d-flex flex-wrap gap-2 justify-content-end">
-                    @if($protokollId)
-                        <button type="button" class="btn btn-outline-danger me-auto"
-                                wire:click="loeschen"
-                                wire:confirm="Abnahmeprotokoll wirklich löschen?">
-                            <i class="bi bi-trash"></i>
-                            <span class="d-none d-sm-inline">Löschen</span>
-                        </button>
-                        <button type="button" class="btn btn-outline-secondary"
-                                wire:click="kopieren"
-                                wire:confirm="Kopie für die nächste Abgasanlage anlegen? (Vorher speichern!)">
-                            <i class="bi bi-copy"></i>
-                            <span class="d-none d-sm-inline">Kopieren</span>
-                        </button>
-                        <a href="{{ route('abnahme.pdf', $protokollId) }}" target="_blank" class="btn btn-outline-primary">
-                            <i class="bi bi-file-earmark-pdf"></i>
-                            <span class="d-none d-sm-inline">PDF</span>
-                        </a>
-                    @endif
-                    <button type="submit" class="btn btn-primary">
-                        <span wire:loading.remove wire:target="speichern"><i class="bi bi-save"></i></span>
-                        <span wire:loading wire:target="speichern" class="spinner-border spinner-border-sm"></span>
-                        Speichern
-                    </button>
-                </div>
-            </div>
-        </form>
+        </div>
     </div>
 
+    {{-- ═══ SCHNELLNAVIGATION ═══ --}}
+    <nav class="ab-navi mb-3">
+        @foreach($navi as $anker => $text)
+            <a href="#abschnitt-{{ $anker }}" class="ab-navi-link">
+                <span class="ab-navi-nr">{{ str_replace('-', '.', $anker) }}</span> {{ $text }}
+            </a>
+        @endforeach
+    </nav>
+
+    {{-- ═══ MELDUNGEN ═══ --}}
+    @if(session('abnahme_meldung'))
+        <div class="alert alert-success py-2 shadow-sm"><i class="bi bi-check-circle-fill me-1"></i> {{ session('abnahme_meldung') }}</div>
+    @endif
+    @if($fehler)
+        <div class="alert alert-danger py-2 shadow-sm"><i class="bi bi-x-circle-fill me-1"></i> {{ $fehler }}</div>
+    @endif
+    @if($errors->any())
+        <div class="alert alert-danger py-2 shadow-sm">
+            @foreach($errors->all() as $e)<div class="small">{{ $e }}</div>@endforeach
+        </div>
+    @endif
+
+    <form wire:submit="speichern">
+
+        {{-- ═══ 1. ERGEBNIS ═══ --}}
+        <div class="ab-karte" id="abschnitt-1">
+            <div class="ab-kopf">
+                <span class="ab-nr">1</span>
+                <i class="bi bi-check2-square ab-icon"></i>
+                <span class="ab-titel">Ergebnis der Abgasanlage</span>
+                <span class="ab-titel-it">Risultato del sistema di evacuazione</span>
+            </div>
+            <div class="ab-body">
+                <div class="row g-3">
+                    <div class="col-12 col-md-7">
+                        <div class="ab-ergebnis">
+                            @foreach($optionen['ergebnis'] as $i => $opt)
+                                @php $farbe = \App\Models\Abnahmeprotokoll::wertFarbe($opt); @endphp
+                                <input type="radio" class="btn-check" id="erg-{{ $i }}" wire:model.live="f.ergebnis" value="{{ $opt }}" autocomplete="off">
+                                <label class="btn btn-outline-{{ $farbe }} ab-ergebnis-btn" for="erg-{{ $i }}">
+                                    <i class="bi {{ $farbe === 'success' ? 'bi-check-circle' : 'bi-x-octagon' }}"></i>
+                                    @php [$de, $it] = explode('/', $opt, 2); @endphp
+                                    <span class="d-block fw-bold">{{ $de }}</span>
+                                    <small class="d-block opacity-75">{{ $it }}</small>
+                                </label>
+                            @endforeach
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="ab-label">Abgasanlage Nr. <span class="ab-label-it">n. sistema</span></label>
+                        <input type="number" min="1" inputmode="numeric" class="form-control" wire:model="f.abgasanlage_nr">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="ab-label">von <span class="ab-label-it">di</span></label>
+                        <input type="number" min="1" inputmode="numeric" class="form-control" wire:model="f.abgasanlage_von">
+                    </div>
+                    <div class="col-12">
+                        <label class="ab-label">Bemerkung <span class="ab-label-it">descrizione</span></label>
+                        <textarea class="form-control" rows="2" wire:model="f.ergebnis_bemerkung"></textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- ═══ 2. PERSONEN ═══ --}}
+        <div class="ab-karte" id="abschnitt-2">
+            <div class="ab-kopf">
+                <span class="ab-nr">2</span>
+                <i class="bi bi-people ab-icon"></i>
+                <span class="ab-titel">Allgemeine Erkennungsdaten</span>
+                <span class="ab-titel-it">Dati identificativi</span>
+            </div>
+            <div class="ab-body">
+                <div class="row g-3">
+
+                    {{-- 2.1 Kaminkehrer --}}
+                    <div class="col-12 col-lg-4">
+                        <div class="ab-person">
+                            <div class="ab-person-kopf">
+                                <span><i class="bi bi-person-badge"></i> 2.1 Kaminkehrer <span class="ab-label-it">spazzacamino</span></span>
+                                <button type="button" class="btn btn-sm btn-link p-0" wire:click="kaminkehrerNeuLaden" title="Standardwerte laden">
+                                    <i class="bi bi-arrow-repeat"></i>
+                                </button>
+                            </div>
+                            <input type="text" class="form-control form-control-sm mb-2" wire:model="f.kk_name" placeholder="Name / Nome">
+                            <input type="text" class="form-control form-control-sm mb-2" wire:model="f.kk_anschrift" placeholder="Anschrift / Indirizzo">
+                            <input type="text" class="form-control form-control-sm" wire:model="f.kk_wohnort" placeholder="Wohnort / Residenza">
+                        </div>
+                    </div>
+
+                    {{-- 2.2 Standort --}}
+                    <div class="col-12 col-lg-4">
+                        <div class="ab-person">
+                            <div class="ab-person-kopf">
+                                <span><i class="bi bi-geo-alt"></i> 2.2 Standort <span class="ab-label-it">ubicazione</span></span>
+                                <button type="button" class="btn btn-sm btn-link p-0" wire:click="standortNeuLaden" title="Aus Gebäude neu laden">
+                                    <i class="bi bi-arrow-repeat"></i>
+                                </button>
+                            </div>
+                            <input type="text" class="form-control form-control-sm mb-2" wire:model="f.st_name" placeholder="Name / Nome">
+                            <input type="text" class="form-control form-control-sm mb-2" wire:model="f.st_anschrift" placeholder="Anschrift / Indirizzo">
+                            <input type="text" class="form-control form-control-sm" wire:model="f.st_wohnort" placeholder="Wohnort / Residenza">
+                        </div>
+                    </div>
+
+                    {{-- 2.3 Besitzer --}}
+                    <div class="col-12 col-lg-4">
+                        <div class="ab-person">
+                            <div class="ab-person-kopf">
+                                <span><i class="bi bi-person-vcard"></i> 2.3 Besitzer <span class="ab-label-it">proprietario</span></span>
+                                <button type="button" class="btn btn-sm btn-link p-0" wire:click="besitzerNeuLaden" title="Aus Rechnungsempfänger neu laden">
+                                    <i class="bi bi-arrow-repeat"></i>
+                                </button>
+                            </div>
+                            <input type="text" class="form-control form-control-sm mb-2" wire:model="f.bes_name" placeholder="Name / Nome">
+                            <input type="text" class="form-control form-control-sm mb-2" wire:model="f.bes_anschrift" placeholder="Anschrift / Indirizzo">
+                            <input type="text" class="form-control form-control-sm" wire:model="f.bes_wohnort" placeholder="Wohnort / Residenza">
+                        </div>
+                    </div>
+
+                    {{-- Standort-Details --}}
+                    <div class="col-12 col-md-4">
+                        <label class="ab-label">Bauparzelle <span class="ab-label-it">particella edificiale</span></label>
+                        <textarea class="form-control" rows="2" wire:model="f.st_bauparzelle"></textarea>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <label class="ab-label">Baukonzession <span class="ab-label-it">concessione edilizia</span></label>
+                        <textarea class="form-control" rows="2" wire:model="f.st_baukonzession"></textarea>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <label class="ab-label">Beschreibung <span class="ab-label-it">descrizione</span></label>
+                        <textarea class="form-control" rows="2" wire:model="f.st_beschreibung"></textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- ═══ 3.1 – 3.3 ═══ --}}
+        @foreach($teil3a as [$nr, $titel, $icon, $felder])
+            @include('livewire.abnahme._abschnitt', compact('nr', 'titel', 'icon', 'felder', 'optionen', 'f'))
+        @endforeach
+
+        {{-- ═══ 3.4 INSTALLATIONSFIRMA ═══ --}}
+        <div class="ab-karte" id="abschnitt-3-4">
+            <div class="ab-kopf">
+                <span class="ab-nr">3.4</span>
+                <i class="bi bi-tools ab-icon"></i>
+                <span class="ab-titel">Installationsfirma</span>
+                <span class="ab-titel-it">Installatore del camino</span>
+            </div>
+            <div class="ab-body">
+                @if($installateurId && $f['inst_name'])
+                    <div class="ab-gewaehlt">
+                        <i class="bi bi-building-check fs-4 text-success"></i>
+                        <div class="flex-grow-1 min-width-0">
+                            <input type="text" class="form-control form-control-sm fw-semibold" wire:model="f.inst_name">
+                            <small class="text-muted"><i class="bi bi-link-45deg"></i> mit Adresse verknüpft</small>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" wire:click="installateurEntfernen" title="Andere Firma wählen">
+                            <i class="bi bi-arrow-left-right"></i><span class="d-none d-sm-inline ms-1">Ändern</span>
+                        </button>
+                    </div>
+                @else
+                    <div class="row g-3">
+                        <div class="col-12 col-md-6 position-relative">
+                            <label class="ab-label">In Adressen suchen <span class="ab-label-it">cerca negli indirizzi</span></label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                                <input type="text" class="form-control"
+                                       wire:model.live.debounce.300ms="sucheInst"
+                                       placeholder="Firmenname, mind. 2 Zeichen…" autocomplete="off">
+                            </div>
+                            @if($instTreffer->isNotEmpty())
+                                <div class="list-group position-absolute w-100 shadow ab-dropdown">
+                                    @foreach($instTreffer as $a)
+                                        <button type="button" class="list-group-item list-group-item-action py-2"
+                                                wire:click="waehleInstallateur({{ $a->id }})" wire:key="inst-{{ $a->id }}">
+                                            <div class="fw-semibold">{{ $a->name }}</div>
+                                            <small class="text-muted">{{ trim($a->strasse . ' ' . $a->hausnummer) }}, {{ trim($a->plz . ' ' . $a->wohnort) }}</small>
+                                        </button>
+                                    @endforeach
+                                </div>
+                            @elseif(mb_strlen(trim($sucheInst)) >= 2)
+                                <small class="text-muted">Keine Treffer – Name rechts frei eintragen.</small>
+                            @endif
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="ab-label">oder frei eintragen <span class="ab-label-it">nome</span></label>
+                            <input type="text" class="form-control" wire:model="f.inst_name">
+                        </div>
+                    </div>
+                @endif
+            </div>
+        </div>
+
+        {{-- ═══ 3.5 – 6 ═══ --}}
+        @foreach($teil3b as [$nr, $titel, $icon, $felder])
+            @include('livewire.abnahme._abschnitt', compact('nr', 'titel', 'icon', 'felder', 'optionen', 'f'))
+        @endforeach
+
+        {{-- ═══ AKTIONSLEISTE ═══ --}}
+        <div class="ab-aktionen">
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                @if($protokollId)
+                    <button type="button" class="btn btn-outline-danger"
+                            wire:click="loeschen" wire:confirm="Abnahmeprotokoll wirklich löschen?">
+                        <i class="bi bi-trash"></i><span class="d-none d-md-inline ms-1">Löschen</span>
+                    </button>
+                @endif
+
+                <div class="ms-auto d-flex flex-wrap gap-2 align-items-center">
+                    @if($meldung)
+                        <span class="text-success small fw-semibold ab-gespeichert" wire:key="ok-{{ microtime(true) }}">
+                            <i class="bi bi-check-circle-fill"></i> {{ $meldung }}
+                        </span>
+                    @endif
+                    @if($protokollId)
+                        <button type="button" class="btn btn-outline-secondary"
+                                wire:click="kopieren" wire:confirm="Kopie für die nächste Abgasanlage anlegen? (Vorher speichern!)">
+                            <i class="bi bi-copy"></i><span class="d-none d-md-inline ms-1">Kopieren</span>
+                        </button>
+                        <a href="{{ route('abnahme.pdf', $protokollId) }}" target="_blank" class="btn btn-outline-primary">
+                            <i class="bi bi-file-earmark-pdf"></i><span class="d-none d-md-inline ms-1">PDF</span>
+                        </a>
+                    @endif
+                    <button type="submit" class="btn btn-primary px-4" wire:loading.attr="disabled" wire:target="speichern">
+                        <span wire:loading.remove wire:target="speichern"><i class="bi bi-save"></i></span>
+                        <span wire:loading wire:target="speichern" class="spinner-border spinner-border-sm"></span>
+                        <span class="ms-1">Speichern</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </form>
+
     <style>
-        .abnahme-abschnitt {
-            border: 1px solid #dee2e6;
-            border-radius: .375rem;
-            padding: .5rem .75rem .75rem;
-            margin-bottom: .75rem;
+        .abnahme { --ab-blau: #1f3b63; --ab-blau-hell: #e9eef5; }
+        .abnahme .min-width-0 { min-width: 0; }
+
+        /* Hero */
+        .ab-hero {
+            background: linear-gradient(135deg, #1f3b63 0%, #2d5a8f 100%);
+            color: #fff; border-radius: .75rem; padding: 1rem 1.25rem;
+            box-shadow: 0 4px 14px rgba(31,59,99,.25);
         }
-        .abnahme-abschnitt legend {
-            float: none;
-            width: auto;
-            font-size: .9rem;
-            font-weight: 600;
-            padding: 0 .35rem;
-            margin-bottom: .25rem;
-            color: #0d6efd;
+        .ab-hero-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .5px; opacity: .85; }
+        .ab-hero-titel { font-size: 1.35rem; font-weight: 700; margin: .15rem 0; }
+        .ab-hero-link { color: #d4e2f4; text-decoration: none; font-size: .85rem; }
+        .ab-hero-link:hover { color: #fff; }
+        .ab-hero-feld-label { font-size: .7rem; text-transform: uppercase; letter-spacing: .4px; opacity: .85; margin-bottom: .2rem; display: block; }
+        .ab-hero-input { background: rgba(255,255,255,.95); border: none; font-weight: 600; }
+        .ab-progress { height: 8px; background: rgba(255,255,255,.25); border-radius: 4px; }
+
+        /* Navigation */
+        .ab-navi {
+            display: flex; gap: .4rem; overflow-x: auto; padding: .4rem;
+            background: #fff; border-radius: .6rem; box-shadow: 0 1px 4px rgba(0,0,0,.08);
+            position: sticky; top: 0; z-index: 20; scrollbar-width: none;
         }
-        .abnahme-dropdown {
-            z-index: 1050;
-            max-height: 260px;
-            overflow-y: auto;
+        .ab-navi::-webkit-scrollbar { display: none; }
+        .ab-navi-link {
+            white-space: nowrap; text-decoration: none; color: #495057; font-size: .8rem;
+            padding: .3rem .65rem; border-radius: 2rem; background: #f1f3f5; transition: all .15s;
         }
-        .min-width-0 { min-width: 0; }
-        @media (max-width: 575.98px) {
-            .sticky-bottom-mobile {
-                position: sticky;
-                bottom: 0;
-                z-index: 100;
-                box-shadow: 0 -2px 10px rgba(0,0,0,.1);
-            }
+        .ab-navi-link:hover { background: var(--ab-blau); color: #fff; }
+        .ab-navi-nr { font-weight: 700; color: var(--ab-blau); }
+        .ab-navi-link:hover .ab-navi-nr { color: #fff; }
+
+        /* Karten */
+        .ab-karte {
+            background: #fff; border-radius: .75rem; margin-bottom: 1rem;
+            box-shadow: 0 1px 4px rgba(0,0,0,.08); border: 1px solid #e9ecef;
+            scroll-margin-top: 70px; overflow: visible;
         }
+        .ab-kopf {
+            display: flex; align-items: center; gap: .55rem; flex-wrap: wrap;
+            padding: .7rem 1rem; border-bottom: 1px solid #edf0f3;
+            background: linear-gradient(to right, var(--ab-blau-hell), #fff);
+            border-radius: .75rem .75rem 0 0;
+        }
+        .ab-nr {
+            background: var(--ab-blau); color: #fff; font-weight: 700; font-size: .78rem;
+            min-width: 2rem; height: 1.7rem; padding: 0 .45rem; border-radius: .45rem;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+        .ab-icon { color: var(--ab-blau); font-size: 1.1rem; }
+        .ab-titel { font-weight: 700; color: #1d2733; }
+        .ab-titel-it { color: #8a96a3; font-size: .85rem; font-style: italic; }
+        .ab-body { padding: 1rem; }
+
+        /* Labels */
+        .ab-label { font-size: .8rem; font-weight: 600; color: #3a4654; margin-bottom: .3rem; display: block; }
+        .ab-label-it { font-weight: 400; color: #8a96a3; font-style: italic; margin-left: .2rem; }
+        .ab-label-it::before { content: "· "; }
+
+        /* Option-Buttons */
+        .ab-optionen { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+        .ab-opt { border-radius: 2rem !important; padding: .35rem .85rem; font-size: .82rem; }
+        .btn-check:checked + .ab-opt { box-shadow: 0 2px 6px rgba(0,0,0,.15); font-weight: 600; }
+        .btn-check:checked + .btn-outline-secondary.ab-opt { background: var(--ab-blau); border-color: var(--ab-blau); color: #fff; }
+        .ab-gefuellt { border-color: var(--ab-blau); background-color: #f6f9fc; font-weight: 500; }
+
+        /* Ergebnis */
+        .ab-ergebnis { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+        .ab-ergebnis-btn { padding: .8rem .5rem; border-width: 2px; border-radius: .6rem; text-align: center; }
+        .ab-ergebnis-btn i { font-size: 1.6rem; display: block; margin-bottom: .2rem; }
+        .btn-check:checked + .ab-ergebnis-btn { box-shadow: 0 4px 12px rgba(0,0,0,.18); transform: translateY(-1px); }
+
+        /* Personen */
+        .ab-person { background: #f8f9fb; border: 1px solid #e9ecef; border-radius: .6rem; padding: .75rem; height: 100%; }
+        .ab-person-kopf { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: .85rem; margin-bottom: .55rem; color: var(--ab-blau); }
+
+        /* Installateur */
+        .ab-gewaehlt { display: flex; align-items: center; gap: .75rem; background: #f0f9f3; border: 1px solid #cde9d6; border-radius: .6rem; padding: .6rem .8rem; }
+        .ab-dropdown { z-index: 1050; max-height: 280px; overflow-y: auto; top: 100%; }
+
+        /* Aktionsleiste */
+        .ab-aktionen {
+            position: sticky; bottom: 0; z-index: 30;
+            background: rgba(255,255,255,.96); backdrop-filter: blur(6px);
+            border-top: 1px solid #dee2e6; box-shadow: 0 -3px 12px rgba(0,0,0,.08);
+            padding: .65rem 1rem; margin: 0 -.5rem; border-radius: .75rem .75rem 0 0;
+        }
+        .ab-gespeichert { animation: abFade 3s forwards; }
+        @keyframes abFade { 0%,70% { opacity: 1; } 100% { opacity: 0; } }
+
+        /* Mobile */
         @media (max-width: 767.98px) {
-            .abnahme-abschnitt .form-control,
-            .abnahme-abschnitt .form-select {
-                min-height: 44px;
-                font-size: 16px !important;
-            }
+            .ab-hero { border-radius: .5rem; padding: .85rem; }
+            .ab-hero-titel { font-size: 1.1rem; }
+            .ab-body { padding: .75rem; }
+            .abnahme .form-control, .abnahme .form-select { min-height: 44px; font-size: 16px !important; }
+            .ab-opt { padding: .5rem .9rem; font-size: .9rem; }
+            .ab-aktionen .btn { min-height: 44px; }
         }
     </style>
 </div>
