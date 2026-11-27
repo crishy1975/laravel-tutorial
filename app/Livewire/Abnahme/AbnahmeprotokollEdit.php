@@ -7,6 +7,7 @@ use App\Models\Abnahmeprotokoll;
 use App\Models\Adresse;
 use App\Models\Gebaeude;
 use App\Models\Unternehmensprofil;
+use App\Enums\GebaeudeLogTyp;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -169,6 +170,12 @@ class AbnahmeprotokollEdit extends Component
             $p = Abnahmeprotokoll::create($daten);
             Log::info('Abnahmeprotokoll erstellt', ['id' => $p->id, 'gebaeude_id' => $this->gebaeudeId]);
 
+            $this->gebaeudeProtokoll(
+                'Abnahmeprotokoll Nr. ' . ($p->pruefung_nr ?: $p->id) . ' angelegt'
+                    . ' (Abgasanlage ' . ($p->abgasanlage_nr ?: '1') . '/' . ($p->abgasanlage_von ?: '1') . ')',
+                ['aktion' => 'angelegt', 'abnahmeprotokoll_id' => $p->id]
+            );
+
             session()->flash('abnahme_meldung', 'Abnahmeprotokoll angelegt.');
             $this->redirectRoute('abnahme.edit', ['id' => $p->id]);
         } catch (\Throwable $e) {
@@ -200,6 +207,12 @@ class AbnahmeprotokollEdit extends Component
         $neu->save();
 
         Log::info('Abnahmeprotokoll kopiert', ['von' => $alt->id, 'neu' => $neu->id]);
+
+        $this->gebaeudeProtokoll(
+            'Abnahmeprotokoll Nr. ' . ($neu->pruefung_nr ?: $neu->id) . ' angelegt'
+                . ' (Kopie von Nr. ' . ($alt->pruefung_nr ?: $alt->id) . ', Abgasanlage ' . $neu->abgasanlage_nr . '/' . $neu->abgasanlage_von . ')',
+            ['aktion' => 'angelegt', 'abnahmeprotokoll_id' => $neu->id, 'kopie_von' => $alt->id]
+        );
 
         session()->flash('abnahme_meldung', 'Kopie angelegt – Abgasanlage ' . $neu->abgasanlage_nr . '.');
         $this->redirectRoute('abnahme.edit', ['id' => $neu->id]);
@@ -413,6 +426,11 @@ class AbnahmeprotokollEdit extends Component
 
             Log::info('Abnahmeprotokoll versendet', ['id' => $p->id, 'an' => $empfaenger]);
 
+            $this->gebaeudeProtokoll(
+                'Abnahmeprotokoll Nr. ' . ($p->pruefung_nr ?: $p->id) . ' per E-Mail versendet an: ' . implode(', ', $empfaenger),
+                ['aktion' => 'versendet', 'abnahmeprotokoll_id' => $p->id, 'empfaenger' => $empfaenger, 'betreff' => $betreff]
+            );
+
             $this->zeigeEmail = false;
             $this->meldung = 'E-Mail gesendet an ' . implode(', ', $empfaenger);
         } catch (\Throwable $e) {
@@ -421,6 +439,37 @@ class AbnahmeprotokollEdit extends Component
                 'fehler' => $e->getMessage(),
             ]);
             $this->emailFehler = 'Versand fehlgeschlagen: ' . $e->getMessage();
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // 📝 EINTRAG INS GEBÄUDE-PROTOKOLL
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * Schreibt einen Eintrag in das Protokoll (Log) des Gebäudes.
+     * Gibt es im Enum GebaeudeLogTyp einen Typ ABNAHME, wird dieser verwendet,
+     * sonst wird der Eintrag als Notiz angelegt.
+     * Ein Fehler hier bricht das Speichern/Versenden NICHT ab.
+     */
+    private function gebaeudeProtokoll(string $text, array $metadata = []): void
+    {
+        try {
+            $gebaeude = Gebaeude::find($this->gebaeudeId);
+            if (!$gebaeude) {
+                return;
+            }
+
+            if (defined(GebaeudeLogTyp::class . '::ABNAHME')) {
+                $gebaeude->logEintrag(constant(GebaeudeLogTyp::class . '::ABNAHME'), $text, $metadata);
+            } else {
+                $gebaeude->notizHinzufuegen($text);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Gebäude-Protokolleintrag (Abnahme) fehlgeschlagen', [
+                'gebaeude_id' => $this->gebaeudeId,
+                'fehler'      => $e->getMessage(),
+            ]);
         }
     }
 
