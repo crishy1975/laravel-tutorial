@@ -140,9 +140,10 @@
     {{-- ═══ SCHNELLNAVIGATION ═══ --}}
     <nav class="ab-navi mb-3">
         @foreach($navi as $anker => $text)
-            <a href="#abschnitt-{{ $anker }}" class="ab-navi-link">
+            <button type="button" class="ab-navi-link"
+                    onclick="document.querySelector('[data-abschnitt=&quot;{{ $anker }}&quot;]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })">
                 <span class="ab-navi-nr">{{ str_replace('-', '.', $anker) }}</span> {{ $text }}
-            </a>
+            </button>
         @endforeach
     </nav>
 
@@ -162,7 +163,7 @@
     <form wire:submit="speichern">
 
         {{-- ═══ 1. ERGEBNIS ═══ --}}
-        <div class="ab-karte" id="abschnitt-1">
+        <div class="ab-karte" id="abschnitt-1" data-abschnitt="1">
             <div class="ab-kopf">
                 <span class="ab-nr">1</span>
                 <i class="bi bi-check2-square ab-icon"></i>
@@ -202,7 +203,7 @@
         </div>
 
         {{-- ═══ 2. PERSONEN ═══ --}}
-        <div class="ab-karte" id="abschnitt-2">
+        <div class="ab-karte" id="abschnitt-2" data-abschnitt="2">
             <div class="ab-kopf">
                 <span class="ab-nr">2</span>
                 <i class="bi bi-people ab-icon"></i>
@@ -280,7 +281,7 @@
         @endforeach
 
         {{-- ═══ 3.4 INSTALLATIONSFIRMA ═══ --}}
-        <div class="ab-karte" id="abschnitt-3-4">
+        <div class="ab-karte" id="abschnitt-3-4" data-abschnitt="3-4">
             <div class="ab-kopf">
                 <span class="ab-nr">3.4</span>
                 <i class="bi bi-tools ab-icon"></i>
@@ -487,6 +488,7 @@
         .ab-navi-link {
             white-space: nowrap; text-decoration: none; color: #495057; font-size: .8rem;
             padding: .3rem .65rem; border-radius: 2rem; background: #f1f3f5; transition: all .15s;
+            border: none; cursor: pointer;
         }
         .ab-navi-link:hover { background: var(--ab-blau); color: #fff; }
         .ab-navi-nr { font-weight: 700; color: var(--ab-blau); }
