@@ -350,10 +350,10 @@
             </div>
 
             {{-- Werkzeugleiste für den aktiven Kamin --}}
-            <div class="ab-kamin-werkzeug">
+            <div class="ab-kamin-werkzeug" wire:key="werkzeug-{{ $kUid }}">
                 <div class="flex-grow-1 min-width-0">
                     <label class="ab-label mb-1">Bezeichnung Kamin {{ $aktiv + 1 }} <span class="ab-label-it">denominazione</span></label>
-                    <input type="text" class="form-control form-control-sm" wire:model.blur="kamine.{{ $aktiv }}.bezeichnung"
+                    <input type="text" class="form-control form-control-sm" wire:key="bez-{{ $kUid }}" wire:model.blur="kamine.{{ $aktiv }}.bezeichnung"
                            placeholder="z. B. Heizraum Keller, Küche, Ofen Wohnzimmer…" @disabled($istSigniert)>
                 </div>
                 <div class="d-flex gap-1 align-self-end flex-wrap">
