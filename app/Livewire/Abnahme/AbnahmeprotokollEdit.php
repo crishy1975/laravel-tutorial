@@ -11,10 +11,14 @@ use App\Enums\GebaeudeLogTyp;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 class AbnahmeprotokollEdit extends Component
 {
+    use WithFileUploads;
+
     public ?int $protokollId = null;
     public int $gebaeudeId;
 
@@ -35,6 +39,10 @@ class AbnahmeprotokollEdit extends Component
     public string $emailBetreff = '';
     public string $emailText = '';
     public ?string $emailFehler = null;
+    public bool $unsigniertSenden = false;
+
+    /** Digitale Signatur (Upload der signierten Datei) */
+    public $signierteDatei = null;
 
     // ═══════════════════════════════════════════════════════════
     // 🚀 MOUNT
@@ -136,6 +144,11 @@ class AbnahmeprotokollEdit extends Component
         $this->meldung = null;
         $this->fehler  = null;
 
+        if ($this->protokollId && Abnahmeprotokoll::find($this->protokollId)?->istSigniert()) {
+            $this->fehler = 'Das Protokoll ist digital signiert und gesperrt. Zum Bearbeiten zuerst die Signatur entfernen.';
+            return;
+        }
+
         $this->validate([
             'f.datum'             => 'nullable|date',
             'f.konf_kamin_datum'  => 'nullable|date',
@@ -198,7 +211,10 @@ class AbnahmeprotokollEdit extends Component
         }
 
         $alt = Abnahmeprotokoll::findOrFail($this->protokollId);
-        $neu = $alt->replicate();
+        $neu = $alt->replicate([
+            'versendet_am', 'versendet_an',
+            'signiert_pfad', 'signiert_dateiname', 'signiert_typ', 'signiert_am',
+        ]);
 
         $neu->pruefung_nr    = Abnahmeprotokoll::naechsteNummer();
         $neu->datum          = now('Europe/Rome')->toDateString();
@@ -246,11 +262,14 @@ class AbnahmeprotokollEdit extends Component
             return;
         }
 
-        // Vorher speichern, damit das PDF aktuell ist
-        $this->speichern();
-        if ($this->fehler) {
-            return;
+        // Vorher speichern, damit das PDF aktuell ist (nur wenn noch nicht signiert)
+        if (!Abnahmeprotokoll::find($this->protokollId)?->istSigniert()) {
+            $this->speichern();
+            if ($this->fehler) {
+                return;
+            }
         }
+        $this->unsigniertSenden = false;
 
         $p = Abnahmeprotokoll::with(['gebaeude.rechnungsempfaenger', 'gebaeude.postadresse', 'installateur'])
             ->findOrFail($this->protokollId);
@@ -383,8 +402,18 @@ class AbnahmeprotokollEdit extends Component
         try {
             $p = Abnahmeprotokoll::with('gebaeude')->findOrFail($this->protokollId);
 
-            $pdfInhalt = $p->pdf()->output();
-            $dateiname = $p->pdfDateiname();
+            if ($p->istSigniert()) {
+                $pdfInhalt = $p->signiertInhalt();
+                $dateiname = $p->signiert_dateiname;
+                $mime      = $p->signiertMime();
+            } elseif ($this->unsigniertSenden) {
+                $pdfInhalt = $p->pdf()->output();
+                $dateiname = $p->pdfDateiname();
+                $mime      = 'application/pdf';
+            } else {
+                $this->emailFehler = 'Das Protokoll ist noch nicht digital signiert. Bitte zuerst die signierte Datei hochladen – oder „trotzdem unsigniert senden“ anhaken.';
+                return;
+            }
 
             $mailerName = 'abnahme_smtp';
             Config::set("mail.mailers.{$mailerName}", [
@@ -403,13 +432,13 @@ class AbnahmeprotokollEdit extends Component
             $text    = $this->emailText;
 
             Mail::mailer($mailerName)->send([], [], function ($message) use (
-                $empfaenger, $absenderEmail, $absenderName, $betreff, $text, $pdfInhalt, $dateiname, $profil
+                $empfaenger, $absenderEmail, $absenderName, $betreff, $text, $pdfInhalt, $dateiname, $mime, $profil
             ) {
                 $message->to($empfaenger)
                     ->from($absenderEmail, $absenderName)
                     ->subject($betreff)
                     ->text($text)
-                    ->attachData($pdfInhalt, $dateiname, ['mime' => 'application/pdf']);
+                    ->attachData($pdfInhalt, $dateiname, ['mime' => $mime]);
 
                 if ($profil->email_cc) {
                     $message->cc($profil->email_cc);
@@ -427,8 +456,10 @@ class AbnahmeprotokollEdit extends Component
             Log::info('Abnahmeprotokoll versendet', ['id' => $p->id, 'an' => $empfaenger]);
 
             $this->gebaeudeProtokoll(
-                'Abnahmeprotokoll Nr. ' . ($p->pruefung_nr ?: $p->id) . ' per E-Mail versendet an: ' . implode(', ', $empfaenger),
-                ['aktion' => 'versendet', 'abnahmeprotokoll_id' => $p->id, 'empfaenger' => $empfaenger, 'betreff' => $betreff]
+                'Abnahmeprotokoll Nr. ' . ($p->pruefung_nr ?: $p->id)
+                    . ($p->istSigniert() ? ' (digital signiert)' : ' (UNSIGNIERT)')
+                    . ' per E-Mail versendet an: ' . implode(', ', $empfaenger),
+                ['aktion' => 'versendet', 'abnahmeprotokoll_id' => $p->id, 'empfaenger' => $empfaenger, 'betreff' => $betreff, 'signiert' => $p->istSigniert()]
             );
 
             $this->zeigeEmail = false;
@@ -440,6 +471,110 @@ class AbnahmeprotokollEdit extends Component
             ]);
             $this->emailFehler = 'Versand fehlgeschlagen: ' . $e->getMessage();
         }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ✍️ DIGITALE SIGNATUR (firma digitale)
+    // ═══════════════════════════════════════════════════════════
+
+    /** Wird automatisch aufgerufen, sobald eine Datei gewählt wurde */
+    public function updatedSignierteDatei(): void
+    {
+        $this->signaturHochladen();
+    }
+
+    public function signaturHochladen(): void
+    {
+        $this->fehler = null;
+        $this->meldung = null;
+
+        if (!$this->protokollId || !$this->signierteDatei) {
+            return;
+        }
+
+        $this->validate([
+            'signierteDatei' => 'required|file|max:20480', // 20 MB
+        ], [], ['signierteDatei' => 'Signierte Datei']);
+
+        $original = $this->signierteDatei->getClientOriginalName();
+        $endung = mb_strtolower(pathinfo($original, PATHINFO_EXTENSION));
+
+        if (!in_array($endung, ['pdf', 'p7m'], true)) {
+            $this->fehler = 'Nur signierte .pdf (PAdES) oder .p7m (CAdES) Dateien sind erlaubt.';
+            $this->signierteDatei = null;
+            return;
+        }
+
+        $inhalt = file_get_contents($this->signierteDatei->getRealPath());
+        $typ = Abnahmeprotokoll::erkenneSignatur($inhalt, $original);
+
+        if (!$typ) {
+            $this->fehler = 'In der Datei „' . $original . '“ wurde keine digitale Signatur gefunden. Bitte die Datei zuerst mit der Firma-digitale-Software signieren.';
+            $this->signierteDatei = null;
+            return;
+        }
+
+        try {
+            $p = Abnahmeprotokoll::with('gebaeude')->findOrFail($this->protokollId);
+
+            // Alte signierte Datei entfernen
+            if ($p->signiert_pfad) {
+                Storage::disk('local')->delete($p->signiert_pfad);
+            }
+
+            $dateiname = $endung === 'p7m'
+                ? $p->pdfDateiname() . '.p7m'
+                : preg_replace('/\.pdf$/', '', $p->pdfDateiname()) . '_signiert.pdf';
+
+            $pfad = 'abnahmeprotokolle/' . $p->id . '/' . $dateiname;
+            Storage::disk('local')->put($pfad, $inhalt);
+
+            $p->update([
+                'signiert_pfad'      => $pfad,
+                'signiert_dateiname' => $dateiname,
+                'signiert_typ'       => $typ,
+                'signiert_am'        => now(),
+            ]);
+
+            Log::info('Abnahmeprotokoll signiert hochgeladen', ['id' => $p->id, 'typ' => $typ]);
+
+            $this->gebaeudeProtokoll(
+                'Abnahmeprotokoll Nr. ' . ($p->pruefung_nr ?: $p->id) . ' digital signiert (' . strtoupper($typ) . ')',
+                ['aktion' => 'signiert', 'abnahmeprotokoll_id' => $p->id, 'typ' => $typ, 'datei' => $dateiname]
+            );
+
+            $this->meldung = 'Digital signierte Datei gespeichert – Protokoll ist jetzt gesperrt.';
+        } catch (\Throwable $e) {
+            Log::error('Signierte Datei speichern fehlgeschlagen', ['id' => $this->protokollId, 'fehler' => $e->getMessage()]);
+            $this->fehler = 'Fehler beim Speichern der signierten Datei: ' . $e->getMessage();
+        }
+
+        $this->signierteDatei = null;
+    }
+
+    public function signaturEntfernen(): void
+    {
+        $p = Abnahmeprotokoll::findOrFail($this->protokollId);
+
+        if ($p->signiert_pfad) {
+            Storage::disk('local')->delete($p->signiert_pfad);
+        }
+
+        $p->update([
+            'signiert_pfad'      => null,
+            'signiert_dateiname' => null,
+            'signiert_typ'       => null,
+            'signiert_am'        => null,
+        ]);
+
+        Log::info('Abnahmeprotokoll Signatur entfernt', ['id' => $p->id]);
+
+        $this->gebaeudeProtokoll(
+            'Abnahmeprotokoll Nr. ' . ($p->pruefung_nr ?: $p->id) . ': digitale Signatur entfernt (Protokoll wieder bearbeitbar)',
+            ['aktion' => 'signatur_entfernt', 'abnahmeprotokoll_id' => $p->id]
+        );
+
+        $this->meldung = 'Signatur entfernt – Protokoll ist wieder bearbeitbar.';
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -492,7 +627,8 @@ class AbnahmeprotokollEdit extends Component
             'optionen'    => Abnahmeprotokoll::OPTIONEN,
             'instTreffer' => $instTreffer,
             'versand'     => $this->protokollId
-                ? Abnahmeprotokoll::select('versendet_am', 'versendet_an')->find($this->protokollId)
+                ? Abnahmeprotokoll::select('id', 'versendet_am', 'versendet_an', 'signiert_pfad', 'signiert_dateiname', 'signiert_typ', 'signiert_am')
+                    ->find($this->protokollId)
                 : null,
         ])->extends('layouts.app')->section('content');
     }

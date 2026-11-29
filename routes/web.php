@@ -560,6 +560,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::get('/neu', AbnahmeprotokollEdit::class)->name('neu');               // ?gebaeude=ID
         Route::get('/{id}', AbnahmeprotokollEdit::class)->whereNumber('id')->name('edit');
         Route::get('/{id}/pdf', [AbnahmeprotokollPdfController::class, 'show'])->whereNumber('id')->name('pdf');
+        Route::get('/{id}/signiert', [AbnahmeprotokollPdfController::class, 'signiert'])->whereNumber('id')->name('signiert');
     });
 
 

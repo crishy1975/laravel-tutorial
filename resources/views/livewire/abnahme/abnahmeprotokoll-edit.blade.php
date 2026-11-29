@@ -73,6 +73,8 @@
     $ergebnis = $f['ergebnis'] ?? '';
     $ergebnisFarbe = \App\Models\Abnahmeprotokoll::wertFarbe($ergebnis);
 
+    $istSigniert = (bool) $versand?->istSigniert();
+
     $navi = [
         '1' => 'Ergebnis', '2' => 'Personen', '3-1' => 'Gerät', '3-2' => 'Kamin', '3-3' => 'Material',
         '3-4' => 'Installateur', '3-5' => 'Konformität', '3-7' => 'Zulassung', '4' => 'Prüfung', '6' => 'Anlage',
@@ -109,6 +111,9 @@
                     @else <i class="bi bi-x-circle"></i> nicht geeignet
                     @endif
                 </span>
+                @if($istSigniert)
+                    <span class="badge rounded-pill bg-light text-primary"><i class="bi bi-patch-check-fill"></i> digital signiert</span>
+                @endif
                 @if($versand?->versendet_am)
                     <span class="small text-white-50 text-end" title="{{ $versand->versendet_an }}">
                         <i class="bi bi-envelope-check"></i> versendet {{ $versand->versendet_am->format('d.m.Y H:i') }}
@@ -160,7 +165,82 @@
         </div>
     @endif
 
+    {{-- ═══ DIGITALE SIGNATUR ═══ --}}
+    @if($protokollId)
+        @if($istSigniert)
+            <div class="ab-signatur ab-signatur-ok mb-3" data-abschnitt="signatur">
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <i class="bi bi-patch-check-fill ab-signatur-icon text-success"></i>
+                    <div class="flex-grow-1 min-width-0">
+                        <div class="fw-bold">Digital signiert · firmato digitalmente</div>
+                        <div class="small text-muted text-truncate">
+                            {{ $versand->signiert_dateiname }} · {{ strtoupper($versand->signiert_typ) }} · {{ $versand->signiert_am?->format('d.m.Y H:i') }}
+                        </div>
+                        <div class="small text-muted"><i class="bi bi-lock-fill"></i> Protokoll gesperrt – per E-Mail wird die signierte Datei versendet.</div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <a href="{{ route('abnahme.signiert', $protokollId) }}" target="_blank" class="btn btn-success btn-sm">
+                            <i class="bi bi-download"></i> Signierte Datei
+                        </a>
+                        <button type="button" class="btn btn-outline-danger btn-sm" wire:click="signaturEntfernen"
+                                wire:confirm="Signatur wirklich entfernen? Das Protokoll wird wieder bearbeitbar und muss neu signiert werden.">
+                            <i class="bi bi-unlock"></i><span class="d-none d-sm-inline ms-1">Signatur entfernen</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        @else
+            <div class="ab-signatur ab-signatur-offen mb-3" data-abschnitt="signatur">
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <i class="bi bi-pen ab-signatur-icon text-warning"></i>
+                    <div>
+                        <div class="fw-bold">Digitale Signatur fehlt · firma digitale mancante</div>
+                        <div class="small text-muted">Das Protokoll muss vor dem Versand qualifiziert signiert werden.</div>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-12 col-md-4">
+                        <div class="ab-schritt">
+                            <span class="ab-schritt-nr">1</span>
+                            <div class="flex-grow-1">
+                                <div class="small fw-semibold">PDF herunterladen</div>
+                                <a href="{{ route('abnahme.pdf', ['id' => $protokollId, 'download' => 1]) }}" class="btn btn-sm btn-outline-primary mt-1">
+                                    <i class="bi bi-download"></i> PDF
+                                </a>
+                                <div class="ab-schritt-hinweis">vorher speichern!</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="ab-schritt">
+                            <span class="ab-schritt-nr">2</span>
+                            <div class="flex-grow-1">
+                                <div class="small fw-semibold">Mit Firma-digitale-Software signieren</div>
+                                <div class="ab-schritt-hinweis">z. B. ArubaSign, Dike, FirmaCerta – als PAdES (.pdf) oder CAdES (.p7m)</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="ab-schritt">
+                            <span class="ab-schritt-nr">3</span>
+                            <div class="flex-grow-1 min-width-0">
+                                <div class="small fw-semibold">Signierte Datei hochladen</div>
+                                <label class="btn btn-sm btn-warning mt-1 mb-0">
+                                    <span wire:loading.remove wire:target="signierteDatei"><i class="bi bi-upload"></i> Datei wählen</span>
+                                    <span wire:loading wire:target="signierteDatei"><span class="spinner-border spinner-border-sm"></span> wird geprüft…</span>
+                                    <input type="file" class="d-none" accept=".pdf,.p7m" wire:model="signierteDatei">
+                                </label>
+                                <div class="ab-schritt-hinweis">.pdf oder .p7m, max. 20 MB</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
+    @endif
+
     <form wire:submit="speichern">
+        <fieldset @disabled($istSigniert) class="ab-sperre">
 
         {{-- ═══ 1. ERGEBNIS ═══ --}}
         <div class="ab-karte" id="abschnitt-1" data-abschnitt="1">
@@ -338,11 +418,13 @@
             @include('livewire.abnahme._abschnitt', compact('nr', 'titel', 'icon', 'felder', 'optionen', 'f'))
         @endforeach
 
+        </fieldset>
+
         {{-- ═══ AKTIONSLEISTE ═══ --}}
         <div class="ab-aktionen">
             <div class="d-flex flex-wrap gap-2 align-items-center">
                 @if($protokollId)
-                    <button type="button" class="btn btn-outline-danger"
+                    <button type="button" class="btn btn-outline-danger" @disabled($istSigniert)
                             wire:click="loeschen" wire:confirm="Abnahmeprotokoll wirklich löschen?">
                         <i class="bi bi-trash"></i><span class="d-none d-md-inline ms-1">Löschen</span>
                     </button>
@@ -368,7 +450,7 @@
                             <i class="bi bi-file-earmark-pdf"></i><span class="d-none d-md-inline ms-1">PDF</span>
                         </a>
                     @endif
-                    <button type="submit" class="btn btn-primary px-4" wire:loading.attr="disabled" wire:target="speichern">
+                    <button type="submit" class="btn btn-primary px-4" wire:loading.attr="disabled" wire:target="speichern" @disabled($istSigniert)>
                         <span wire:loading.remove wire:target="speichern"><i class="bi bi-save"></i></span>
                         <span wire:loading wire:target="speichern" class="spinner-border spinner-border-sm"></span>
                         <span class="ms-1">Speichern</span>
@@ -432,16 +514,32 @@
                         <textarea class="form-control" rows="12" wire:model="emailText" style="font-size: .9rem;"></textarea>
 
                         @if($protokollId)
-                            <div class="ab-anhang mt-3">
-                                <i class="bi bi-file-earmark-pdf-fill text-danger fs-4"></i>
-                                <div class="flex-grow-1">
-                                    <div class="fw-semibold small">Anhang / allegato</div>
-                                    <small class="text-muted">Abnahmeprotokoll als PDF</small>
+                            @if($istSigniert)
+                                <div class="ab-anhang ab-anhang-ok mt-3">
+                                    <i class="bi bi-patch-check-fill text-success fs-4"></i>
+                                    <div class="flex-grow-1 min-width-0">
+                                        <div class="fw-semibold small">Anhang: digital signiert ({{ strtoupper($versand->signiert_typ) }})</div>
+                                        <small class="text-muted text-truncate d-block">{{ $versand->signiert_dateiname }}</small>
+                                    </div>
+                                    <a href="{{ route('abnahme.signiert', $protokollId) }}" target="_blank" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-eye"></i>
+                                    </a>
                                 </div>
-                                <a href="{{ route('abnahme.pdf', $protokollId) }}" target="_blank" class="btn btn-sm btn-outline-secondary">
-                                    <i class="bi bi-eye"></i> Vorschau
-                                </a>
-                            </div>
+                            @else
+                                <div class="ab-anhang ab-anhang-warn mt-3">
+                                    <i class="bi bi-exclamation-triangle-fill text-warning fs-4"></i>
+                                    <div class="flex-grow-1">
+                                        <div class="fw-semibold small">Protokoll ist NICHT digital signiert</div>
+                                        <div class="form-check mb-0 mt-1">
+                                            <input class="form-check-input" type="checkbox" id="unsigniert" wire:model.live="unsigniertSenden">
+                                            <label class="form-check-label small" for="unsigniert">trotzdem unsigniert senden (z. B. Kopie an Kunden)</label>
+                                        </div>
+                                    </div>
+                                    <a href="{{ route('abnahme.pdf', $protokollId) }}" target="_blank" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-eye"></i>
+                                    </a>
+                                </div>
+                            @endif
                         @endif
                     </div>
 
@@ -449,7 +547,7 @@
                         @php $anzahlAktiv = collect($emailEmpfaenger)->where('aktiv', true)->count(); @endphp
                         <button type="button" class="btn btn-outline-secondary" wire:click="emailSchliessen">Abbrechen</button>
                         <button type="button" class="btn btn-success px-4" wire:click="emailSenden"
-                                wire:loading.attr="disabled" wire:target="emailSenden" @disabled($anzahlAktiv === 0)>
+                                wire:loading.attr="disabled" wire:target="emailSenden" @disabled($anzahlAktiv === 0 || (!$istSigniert && !$unsigniertSenden))>
                             <span wire:loading.remove wire:target="emailSenden"><i class="bi bi-send"></i></span>
                             <span wire:loading wire:target="emailSenden" class="spinner-border spinner-border-sm"></span>
                             <span class="ms-1">Senden{{ $anzahlAktiv ? ' an ' . $anzahlAktiv : '' }}</span>
@@ -551,6 +649,19 @@
         }
         .ab-gespeichert { animation: abFade 3s forwards; }
         @keyframes abFade { 0%,70% { opacity: 1; } 100% { opacity: 0; } }
+
+        /* Signatur */
+        .ab-signatur { border-radius: .75rem; padding: .9rem 1rem; box-shadow: 0 1px 4px rgba(0,0,0,.08); scroll-margin-top: 70px; }
+        .ab-signatur-offen { background: #fff8e6; border: 1px solid #ffe08a; }
+        .ab-signatur-ok { background: #effaf2; border: 1px solid #b8e4c5; }
+        .ab-signatur-icon { font-size: 1.9rem; }
+        .ab-schritt { display: flex; gap: .6rem; background: #fff; border-radius: .6rem; padding: .6rem .7rem; height: 100%; border: 1px solid #f1e3b6; }
+        .ab-schritt-nr { background: #f0ad00; color: #fff; font-weight: 700; width: 1.6rem; height: 1.6rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: .8rem; }
+        .ab-schritt-hinweis { font-size: .72rem; color: #8a96a3; margin-top: .2rem; }
+        .ab-sperre:disabled { opacity: .7; }
+        .ab-sperre { border: 0; padding: 0; margin: 0; min-width: 0; }
+        .ab-anhang-ok { background: #effaf2; border-color: #b8e4c5; border-style: solid; }
+        .ab-anhang-warn { background: #fff8e6; border-color: #ffe08a; border-style: solid; }
 
         /* E-Mail Modal */
         .ab-modal-kopf { background: linear-gradient(135deg, #1f3b63 0%, #2d5a8f 100%); color: #fff; }

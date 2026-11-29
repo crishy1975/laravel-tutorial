@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Storage;
 
 class Abnahmeprotokoll extends Model
 {
@@ -164,6 +165,10 @@ class Abnahmeprotokoll extends Model
         'user_id',
         'versendet_am',
         'versendet_an',
+        'signiert_pfad',
+        'signiert_dateiname',
+        'signiert_typ',
+        'signiert_am',
         ...self::FELDER,
     ];
 
@@ -172,6 +177,7 @@ class Abnahmeprotokoll extends Model
         'konf_kamin_datum'  => 'date',
         'konf_geraet_datum' => 'date',
         'versendet_am'      => 'datetime',
+        'signiert_am'       => 'datetime',
     ];
 
     // ═══════════════════════════════════════════════════════════
@@ -264,6 +270,60 @@ class Abnahmeprotokoll extends Model
         ]);
 
         return Str::slug(implode('_', $teile), '_') . '.pdf';
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ✍️ DIGITALE SIGNATUR (firma digitale)
+    // ═══════════════════════════════════════════════════════════
+
+    public function istSigniert(): bool
+    {
+        return !empty($this->signiert_pfad)
+            && Storage::disk('local')->exists($this->signiert_pfad);
+    }
+
+    public function signiertInhalt(): ?string
+    {
+        return $this->istSigniert() ? Storage::disk('local')->get($this->signiert_pfad) : null;
+    }
+
+    public function signiertMime(): string
+    {
+        return $this->signiert_typ === 'cades' ? 'application/pkcs7-mime' : 'application/pdf';
+    }
+
+    /**
+     * Prüft, ob eine Datei eine digitale Signatur enthält.
+     * Gibt 'pades' (signiertes PDF), 'cades' (.p7m) oder null zurück.
+     * Hinweis: prüft nur das Vorhandensein, NICHT die Gültigkeit des Zertifikats.
+     */
+    public static function erkenneSignatur(string $inhalt, string $dateiname): ?string
+    {
+        $endung = mb_strtolower(pathinfo($dateiname, PATHINFO_EXTENSION));
+
+        // CAdES (.p7m): PKCS#7 SignedData, binär (DER) oder Base64
+        if ($endung === 'p7m') {
+            $oidSignedData = "\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07\x02";
+            if (str_contains($inhalt, $oidSignedData)) {
+                return 'cades';
+            }
+            $dekodiert = base64_decode(preg_replace('/-----[^-]+-----|\s+/', '', $inhalt), true);
+            if ($dekodiert !== false && str_contains($dekodiert, $oidSignedData)) {
+                return 'cades';
+            }
+            return null;
+        }
+
+        // PAdES: PDF mit Signaturfeld
+        if ($endung === 'pdf' && str_starts_with($inhalt, '%PDF')) {
+            $hatByteRange = str_contains($inhalt, '/ByteRange');
+            $hatSignatur  = preg_match('#/SubFilter\s*/(adbe\.pkcs7\.detached|ETSI\.CAdES\.detached|adbe\.pkcs7\.sha1)#', $inhalt)
+                         || str_contains($inhalt, '/Type /Sig')
+                         || str_contains($inhalt, '/Type/Sig');
+            return ($hatByteRange && $hatSignatur) ? 'pades' : null;
+        }
+
+        return null;
     }
 
     /** Nächste Prüfnummer im Jahr, z.B. "007/2026" */

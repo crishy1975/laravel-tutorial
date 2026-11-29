@@ -37,4 +37,19 @@ class AbnahmeprotokollPdfController extends Controller
             );
         }
     }
+
+    /**
+     * Digital signierte Datei (PAdES .pdf oder CAdES .p7m) herunterladen
+     */
+    public function signiert(int $id)
+    {
+        $p = Abnahmeprotokoll::findOrFail($id);
+        abort_unless($p->istSigniert(), 404, 'Keine signierte Datei vorhanden.');
+
+        return response($p->signiertInhalt(), 200, [
+            'Content-Type'        => $p->signiertMime(),
+            'Content-Disposition' => ($p->signiert_typ === 'pades' ? 'inline' : 'attachment')
+                . '; filename="' . $p->signiert_dateiname . '"',
+        ]);
+    }
 }
