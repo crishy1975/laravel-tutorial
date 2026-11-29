@@ -3,13 +3,19 @@
 
 namespace App\Models;
 
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Barryvdh\DomPDF\Facade\Pdf;
-use Illuminate\Support\Str;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
+/**
+ * Abnahmeprotokoll (Technischer Bericht) = EIN Dokument pro Gebäude-Abnahme.
+ * Enthält Kopf, Personen, Anlage, Signatur, Versand.
+ * Die einzelnen Kamine/Abgasanlagen stehen in AbnahmeKamin.
+ */
 class Abnahmeprotokoll extends Model
 {
     use SoftDeletes;
@@ -25,28 +31,19 @@ class Abnahmeprotokoll extends Model
         'kk_wohnort'   => '39100 Bozen / Bolzano',
     ];
 
-    /** Alle Formularfelder (ohne IDs) */
+    /** Felder auf Dokument-Ebene */
     public const FELDER = [
         'pruefung_nr', 'datum',
-        'ergebnis', 'abgasanlage_nr', 'abgasanlage_von', 'ergebnis_bemerkung',
         'kk_name', 'kk_anschrift', 'kk_wohnort',
         'st_name', 'st_anschrift', 'st_wohnort', 'st_bauparzelle', 'st_baukonzession', 'st_beschreibung',
         'bes_name', 'bes_anschrift', 'bes_wohnort',
-        'geraet_anzahl', 'geraet_leistung_kw', 'brennstoff', 'geraet_typ', 'verwendung',
-        'kamin_zustand', 'kamin_typ', 'norm', 'laenge_m', 'durchmesser_mm', 'kamin_bemerkung',
-        'mat_innen', 'mat_aussen', 'mat_isolierung', 'mat_bemerkung',
-        'inst_name',
-        'konf_kamin_vorhanden', 'konf_kamin_nr', 'konf_kamin_datum', 'konf_kamin_von',
-        'konf_geraet_vorhanden', 'konf_geraet_nr', 'konf_geraet_datum', 'konf_geraet_von',
-        'zul_temp_c', 'zul_betriebsweise', 'zul_abstand_mm', 'zul_ausbrandsicher', 'zul_kondensat', 'zul_kennzeichnung',
-        'erg_struktur', 'erg_zuluft', 'erg_dichtheit', 'erg_innenbeschau', 'erg_sicherheit_dach', 'erg_bemerkung',
         'anlage_text',
     ];
 
-    public const DATUMSFELDER = ['datum', 'konf_kamin_datum', 'konf_geraet_datum'];
+    public const DATUMSFELDER = ['datum'];
 
     // ═══════════════════════════════════════════════════════════
-    // 📋 AUSWAHLLISTEN (Feldname => Optionen)
+    // 📋 AUSWAHLLISTEN (gelten für die Kamin-Felder)
     // ═══════════════════════════════════════════════════════════
     private const JA_NEIN = ['ja/si', 'nein/no'];
 
@@ -161,7 +158,6 @@ class Abnahmeprotokoll extends Model
 
     protected $fillable = [
         'gebaeude_id',
-        'installateur_adresse_id',
         'user_id',
         'versendet_am',
         'versendet_an',
@@ -173,11 +169,9 @@ class Abnahmeprotokoll extends Model
     ];
 
     protected $casts = [
-        'datum'             => 'date',
-        'konf_kamin_datum'  => 'date',
-        'konf_geraet_datum' => 'date',
-        'versendet_am'      => 'datetime',
-        'signiert_am'       => 'datetime',
+        'datum'        => 'date',
+        'versendet_am' => 'datetime',
+        'signiert_am'  => 'datetime',
     ];
 
     // ═══════════════════════════════════════════════════════════
@@ -189,20 +183,55 @@ class Abnahmeprotokoll extends Model
         return $this->belongsTo(Gebaeude::class, 'gebaeude_id');
     }
 
-    public function installateur(): BelongsTo
+    public function kamine(): HasMany
     {
-        return $this->belongsTo(Adresse::class, 'installateur_adresse_id');
+        return $this->hasMany(AbnahmeKamin::class, 'abnahmeprotokoll_id')
+            ->orderBy('reihenfolge')
+            ->orderBy('id');
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ✅ GESAMTERGEBNIS
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * Gesamtergebnis aus allen Kaminen:
+     *  - "nicht geeignet", sobald ein Kamin nicht geeignet ist
+     *  - "geeignet", wenn ALLE Kamine geeignet sind
+     *  - null, solange ein Kamin noch kein Ergebnis hat
+     */
+    public static function berechneGesamt(iterable $ergebnisse): ?string
+    {
+        [$ok, $nok] = self::OPTIONEN['ergebnis'];
+        $anzahl = 0;
+        $offen = false;
+
+        foreach ($ergebnisse as $e) {
+            $anzahl++;
+            if ($e === $nok) {
+                return $nok;
+            }
+            if ($e !== $ok) {
+                $offen = true;
+            }
+        }
+
+        return ($anzahl > 0 && !$offen) ? $ok : null;
+    }
+
+    public function gesamtErgebnis(): ?string
+    {
+        return self::berechneGesamt($this->kamine->pluck('ergebnis'));
+    }
+
+    public function istGeeignet(): bool
+    {
+        return $this->gesamtErgebnis() === self::OPTIONEN['ergebnis'][0];
     }
 
     // ═══════════════════════════════════════════════════════════
     // 🧩 HELPER
     // ═══════════════════════════════════════════════════════════
-
-    /** Ist das Ergebnis "geeignet"? */
-    public function istGeeignet(): bool
-    {
-        return $this->ergebnis === self::OPTIONEN['ergebnis'][0];
-    }
 
     /**
      * Bootstrap-Farbe für einen Auswahlwert (für Buttons/Badges)
@@ -244,14 +273,25 @@ class Abnahmeprotokoll extends Model
         ];
     }
 
+    /** Nächste Prüfnummer im Jahr, z.B. "007/2026" */
+    public static function naechsteNummer(?int $jahr = null): string
+    {
+        $jahr = $jahr ?? now('Europe/Rome')->year;
+
+        $anzahl = static::withTrashed()
+            ->whereYear('created_at', $jahr)
+            ->count();
+
+        return str_pad((string) ($anzahl + 1), 3, '0', STR_PAD_LEFT) . '/' . $jahr;
+    }
+
     // ═══════════════════════════════════════════════════════════
     // 📄 PDF (für Anzeige UND E-Mail-Anhang)
     // ═══════════════════════════════════════════════════════════
 
-    /** DomPDF-Instanz */
     public function pdf()
     {
-        $this->loadMissing('gebaeude');
+        $this->loadMissing(['gebaeude', 'kamine']);
 
         return Pdf::loadView('abnahme.pdf', ['p' => $this])
             ->setPaper('a4', 'portrait')
@@ -259,14 +299,13 @@ class Abnahmeprotokoll extends Model
             ->setOption('isRemoteEnabled', false);
     }
 
-    /** Dateiname, z.B. abnahme_gam12_007-2026_a1.pdf */
+    /** Dateiname, z.B. abnahme_gam12_007-2026.pdf */
     public function pdfDateiname(): string
     {
         $teile = array_filter([
             'Abnahme',
             $this->gebaeude?->codex,
-            $this->pruefung_nr ? str_replace('/', '-', $this->pruefung_nr) : null,
-            'A' . ($this->abgasanlage_nr ?: '1'),
+            $this->pruefung_nr ? str_replace('/', '-', $this->pruefung_nr) : (string) $this->id,
         ]);
 
         return Str::slug(implode('_', $teile), '_') . '.pdf';
@@ -324,17 +363,5 @@ class Abnahmeprotokoll extends Model
         }
 
         return null;
-    }
-
-    /** Nächste Prüfnummer im Jahr, z.B. "007/2026" */
-    public static function naechsteNummer(?int $jahr = null): string
-    {
-        $jahr = $jahr ?? now('Europe/Rome')->year;
-
-        $anzahl = static::withTrashed()
-            ->whereYear('created_at', $jahr)
-            ->count();
-
-        return str_pad((string) ($anzahl + 1), 3, '0', STR_PAD_LEFT) . '/' . $jahr;
     }
 }

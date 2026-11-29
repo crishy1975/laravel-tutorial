@@ -32,7 +32,7 @@ class AbnahmeprotokollListe extends Component
     {
         $suche = trim($this->suche);
 
-        $protokolle = Abnahmeprotokoll::with('gebaeude')
+        $protokolle = Abnahmeprotokoll::with(['gebaeude', 'kamine'])
             ->when($suche !== '', function ($q) use ($suche) {
                 $like = '%' . $suche . '%';
                 $q->where(function ($q) use ($like) {
@@ -40,14 +40,22 @@ class AbnahmeprotokollListe extends Component
                       ->orWhere('st_name', 'like', $like)
                       ->orWhere('st_anschrift', 'like', $like)
                       ->orWhere('bes_name', 'like', $like)
-                      ->orWhere('inst_name', 'like', $like)
+                      ->orWhereHas('kamine', fn ($k) => $k
+                          ->where('inst_name', 'like', $like)
+                          ->orWhere('bezeichnung', 'like', $like))
                       ->orWhereHas('gebaeude', fn ($g) => $g
                           ->where('codex', 'like', $like)
                           ->orWhere('gebaeude_name', 'like', $like)
                           ->orWhere('strasse', 'like', $like));
                 });
             })
-            ->when($this->ergebnis !== '', fn ($q) => $q->where('ergebnis', $this->ergebnis))
+            ->when($this->ergebnis === Abnahmeprotokoll::OPTIONEN['ergebnis'][1], fn ($q) => $q
+                ->whereHas('kamine', fn ($k) => $k->where('ergebnis', Abnahmeprotokoll::OPTIONEN['ergebnis'][1])))
+            ->when($this->ergebnis === Abnahmeprotokoll::OPTIONEN['ergebnis'][0], fn ($q) => $q
+                ->whereHas('kamine')
+                ->whereDoesntHave('kamine', fn ($k) => $k
+                    ->where('ergebnis', '!=', Abnahmeprotokoll::OPTIONEN['ergebnis'][0])
+                    ->orWhereNull('ergebnis')))
             ->when($this->jahr !== '', fn ($q) => $q->whereYear('datum', (int) $this->jahr))
             ->orderByDesc('datum')
             ->orderByDesc('id')
