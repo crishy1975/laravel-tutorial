@@ -3,15 +3,18 @@
 
 namespace App\Livewire\Abnahme;
 
+use App\Enums\GebaeudeLogTyp;
+use App\Models\AbnahmeKamin;
 use App\Models\Abnahmeprotokoll;
 use App\Models\Adresse;
 use App\Models\Gebaeude;
 use App\Models\Unternehmensprofil;
-use App\Enums\GebaeudeLogTyp;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -22,11 +25,15 @@ class AbnahmeprotokollEdit extends Component
     public ?int $protokollId = null;
     public int $gebaeudeId;
 
-    /** Formulardaten (Feldname => Wert) */
+    /** Dokument-Felder (Kopf, Personen, Anlage) */
     public array $f = [];
 
-    /** Installationsfirma */
-    public ?int $installateurId = null;
+    /** Kamine: [['uid'=>..., 'id'=>?int, 'installateur_id'=>?int, ...Felder], ...] */
+    public array $kamine = [];
+    public int $aktiv = 0;
+    public array $geloeschteKamine = [];
+
+    /** Installateur-Suche (gilt für den aktiven Kamin) */
     public string $sucheInst = '';
 
     public ?string $meldung = null;
@@ -34,14 +41,14 @@ class AbnahmeprotokollEdit extends Component
 
     /** E-Mail-Versand */
     public bool $zeigeEmail = false;
-    public array $emailEmpfaenger = [];   // [['email'=>..., 'name'=>..., 'aktiv'=>bool], ...]
+    public array $emailEmpfaenger = [];
     public string $neueEmail = '';
     public string $emailBetreff = '';
     public string $emailText = '';
     public ?string $emailFehler = null;
     public bool $unsigniertSenden = false;
 
-    /** Digitale Signatur (Upload der signierten Datei) */
+    /** Digitale Signatur (Upload) */
     public $signierteDatei = null;
 
     // ═══════════════════════════════════════════════════════════
@@ -51,10 +58,9 @@ class AbnahmeprotokollEdit extends Component
     public function mount(?int $id = null): void
     {
         if ($id) {
-            $p = Abnahmeprotokoll::findOrFail($id);
-            $this->protokollId     = $p->id;
-            $this->gebaeudeId      = $p->gebaeude_id;
-            $this->installateurId  = $p->installateur_adresse_id;
+            $p = Abnahmeprotokoll::with('kamine')->findOrFail($id);
+            $this->protokollId = $p->id;
+            $this->gebaeudeId  = $p->gebaeude_id;
 
             foreach (Abnahmeprotokoll::FELDER as $feld) {
                 $wert = $p->{$feld};
@@ -63,6 +69,11 @@ class AbnahmeprotokollEdit extends Component
                 }
                 $this->f[$feld] = $wert ?? '';
             }
+
+            $this->kamine = $p->kamine->map(fn ($k) => $this->kaminZuArray($k))->values()->all();
+            if (empty($this->kamine)) {
+                $this->kamine[] = $this->leererKamin();
+            }
             return;
         }
 
@@ -70,20 +81,114 @@ class AbnahmeprotokollEdit extends Component
         $gebaeude = Gebaeude::with('rechnungsempfaenger')->findOrFail((int) request()->query('gebaeude'));
         $this->gebaeudeId = $gebaeude->id;
 
-        $this->f = array_fill_keys(Abnahmeprotokoll::FELDER, '');
         $this->f = array_merge(
-            $this->f,
+            array_fill_keys(Abnahmeprotokoll::FELDER, ''),
             [
-                'pruefung_nr'     => Abnahmeprotokoll::naechsteNummer(),
-                'datum'           => now('Europe/Rome')->format('Y-m-d'),
-                'abgasanlage_nr'  => '1',
-                'abgasanlage_von' => '1',
-                'geraet_anzahl'   => '1',
+                'pruefung_nr' => Abnahmeprotokoll::naechsteNummer(),
+                'datum'       => now('Europe/Rome')->format('Y-m-d'),
             ],
             Abnahmeprotokoll::KAMINKEHRER,
             Abnahmeprotokoll::standortAusGebaeude($gebaeude),
             Abnahmeprotokoll::besitzerAusGebaeude($gebaeude),
         );
+
+        $this->kamine = [$this->leererKamin()];
+    }
+
+    private function leererKamin(): array
+    {
+        return array_merge(
+            ['uid' => Str::random(8), 'id' => null, 'installateur_id' => null],
+            array_fill_keys(AbnahmeKamin::FELDER, ''),
+            ['geraet_anzahl' => '1'],
+        );
+    }
+
+    private function kaminZuArray(AbnahmeKamin $k): array
+    {
+        $daten = ['uid' => Str::random(8), 'id' => $k->id, 'installateur_id' => $k->installateur_adresse_id];
+
+        foreach (AbnahmeKamin::FELDER as $feld) {
+            $wert = $k->{$feld};
+            if (in_array($feld, AbnahmeKamin::DATUMSFELDER, true)) {
+                $wert = $wert?->format('Y-m-d');
+            }
+            $daten[$feld] = $wert ?? '';
+        }
+
+        return $daten;
+    }
+
+    private function istGesperrt(): bool
+    {
+        return $this->protokollId && (bool) Abnahmeprotokoll::find($this->protokollId)?->istSigniert();
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // 🔥 KAMINE VERWALTEN
+    // ═══════════════════════════════════════════════════════════
+
+    public function kaminWaehlen(int $index): void
+    {
+        if (isset($this->kamine[$index])) {
+            $this->aktiv = $index;
+            $this->sucheInst = '';
+        }
+    }
+
+    public function kaminHinzufuegen(): void
+    {
+        if ($this->istGesperrt()) {
+            return;
+        }
+        $this->kamine[] = $this->leererKamin();
+        $this->aktiv = count($this->kamine) - 1;
+        $this->sucheInst = '';
+    }
+
+    /** Aktiven Kamin als Vorlage für einen neuen Kamin verwenden */
+    public function kaminDuplizieren(): void
+    {
+        if ($this->istGesperrt() || !isset($this->kamine[$this->aktiv])) {
+            return;
+        }
+        $kopie = $this->kamine[$this->aktiv];
+        $kopie['uid'] = Str::random(8);
+        $kopie['id'] = null;
+        $kopie['bezeichnung'] = '';
+
+        $this->kamine[] = $kopie;
+        $this->aktiv = count($this->kamine) - 1;
+        $this->sucheInst = '';
+    }
+
+    public function kaminEntfernen(int $index): void
+    {
+        if ($this->istGesperrt() || !isset($this->kamine[$index])) {
+            return;
+        }
+        if (count($this->kamine) <= 1) {
+            $this->fehler = 'Ein Protokoll braucht mindestens einen Kamin.';
+            return;
+        }
+
+        if (!empty($this->kamine[$index]['id'])) {
+            $this->geloeschteKamine[] = (int) $this->kamine[$index]['id'];
+        }
+
+        unset($this->kamine[$index]);
+        $this->kamine = array_values($this->kamine);
+        $this->aktiv = max(0, min($this->aktiv, count($this->kamine) - 1));
+    }
+
+    public function kaminVerschieben(int $index, int $richtung): void
+    {
+        $ziel = $index + $richtung;
+        if ($this->istGesperrt() || !isset($this->kamine[$index], $this->kamine[$ziel])) {
+            return;
+        }
+        [$this->kamine[$index], $this->kamine[$ziel]] = [$this->kamine[$ziel], $this->kamine[$index]];
+        $this->aktiv = $ziel;
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -92,7 +197,7 @@ class AbnahmeprotokollEdit extends Component
 
     public function standortNeuLaden(): void
     {
-        $g = Gebaeude::findOrFail($this->gebaeudeId);
+        $g = Gebaeude::with('rechnungsempfaenger')->findOrFail($this->gebaeudeId);
         $this->f = array_merge($this->f, Abnahmeprotokoll::standortAusGebaeude($g));
     }
 
@@ -108,22 +213,21 @@ class AbnahmeprotokollEdit extends Component
     }
 
     // ═══════════════════════════════════════════════════════════
-    // 🔧 INSTALLATIONSFIRMA (aus adressen)
+    // 🔧 INSTALLATIONSFIRMA (aus adressen, pro Kamin)
     // ═══════════════════════════════════════════════════════════
 
     public function waehleInstallateur(int $id): void
     {
         $a = Adresse::find($id);
-        if (!$a) {
+        if (!$a || !isset($this->kamine[$this->aktiv])) {
             return;
         }
 
-        $this->installateurId = $a->id;
-        $this->f['inst_name'] = $a->name;
+        $this->kamine[$this->aktiv]['installateur_id'] = $a->id;
+        $this->kamine[$this->aktiv]['inst_name'] = $a->name;
 
-        // "ausgestellt von" vorbelegen, falls noch leer
-        if (trim((string) ($this->f['konf_kamin_von'] ?? '')) === '') {
-            $this->f['konf_kamin_von'] = $a->name;
+        if (trim((string) ($this->kamine[$this->aktiv]['konf_kamin_von'] ?? '')) === '') {
+            $this->kamine[$this->aktiv]['konf_kamin_von'] = $a->name;
         }
 
         $this->sucheInst = '';
@@ -131,66 +235,113 @@ class AbnahmeprotokollEdit extends Component
 
     public function installateurEntfernen(): void
     {
-        $this->installateurId = null;
-        $this->f['inst_name'] = '';
+        if (isset($this->kamine[$this->aktiv])) {
+            $this->kamine[$this->aktiv]['installateur_id'] = null;
+            $this->kamine[$this->aktiv]['inst_name'] = '';
+        }
     }
 
     // ═══════════════════════════════════════════════════════════
-    // 💾 SPEICHERN
+    // 💾 SPEICHERN (Dokument + alle Kamine)
     // ═══════════════════════════════════════════════════════════
+
+    private static function leerZuNull(mixed $wert): mixed
+    {
+        if (is_string($wert)) {
+            $wert = trim($wert);
+        }
+        return $wert === '' ? null : $wert;
+    }
 
     public function speichern(): void
     {
         $this->meldung = null;
         $this->fehler  = null;
 
-        if ($this->protokollId && Abnahmeprotokoll::find($this->protokollId)?->istSigniert()) {
+        if ($this->istGesperrt()) {
             $this->fehler = 'Das Protokoll ist digital signiert und gesperrt. Zum Bearbeiten zuerst die Signatur entfernen.';
             return;
         }
 
         $this->validate([
-            'f.datum'             => 'nullable|date',
-            'f.konf_kamin_datum'  => 'nullable|date',
-            'f.konf_geraet_datum' => 'nullable|date',
+            'f.datum'                     => 'nullable|date',
+            'kamine.*.konf_kamin_datum'   => 'nullable|date',
+            'kamine.*.konf_geraet_datum'  => 'nullable|date',
         ], [], [
-            'f.datum'             => 'Datum',
-            'f.konf_kamin_datum'  => 'Datum Konformität Kamin',
-            'f.konf_geraet_datum' => 'Datum Konformität Feuerstätte',
+            'f.datum'                    => 'Datum',
+            'kamine.*.konf_kamin_datum'  => 'Datum Konformität Kamin',
+            'kamine.*.konf_geraet_datum' => 'Datum Konformität Feuerstätte',
         ]);
 
-        // Leere Strings → NULL (MySQL Strict Mode)
-        $daten = [];
+        $dok = [];
         foreach (Abnahmeprotokoll::FELDER as $feld) {
-            $wert = $this->f[$feld] ?? null;
-            if (is_string($wert)) {
-                $wert = trim($wert);
-            }
-            $daten[$feld] = ($wert === '' ? null : $wert);
+            $dok[$feld] = self::leerZuNull($this->f[$feld] ?? null);
         }
-        $daten['gebaeude_id']             = $this->gebaeudeId;
-        $daten['installateur_adresse_id'] = $this->installateurId;
+        $dok['gebaeude_id'] = $this->gebaeudeId;
+
+        $neu = !$this->protokollId;
 
         try {
-            if ($this->protokollId) {
-                Abnahmeprotokoll::findOrFail($this->protokollId)->update($daten);
-                $this->meldung = 'Gespeichert.';
-                Log::info('Abnahmeprotokoll aktualisiert', ['id' => $this->protokollId]);
+            $p = DB::transaction(function () use ($dok, $neu) {
+                if ($neu) {
+                    $dok['user_id'] = auth()->id();
+                    $p = Abnahmeprotokoll::create($dok);
+                } else {
+                    $p = Abnahmeprotokoll::findOrFail($this->protokollId);
+                    $p->update($dok);
+                }
+
+                // Entfernte Kamine löschen
+                if (!empty($this->geloeschteKamine)) {
+                    AbnahmeKamin::where('abnahmeprotokoll_id', $p->id)
+                        ->whereIn('id', $this->geloeschteKamine)
+                        ->delete();
+                }
+
+                // Kamine anlegen / aktualisieren
+                foreach ($this->kamine as $i => $k) {
+                    $daten = [
+                        'abnahmeprotokoll_id'     => $p->id,
+                        'reihenfolge'             => $i + 1,
+                        'installateur_adresse_id' => $k['installateur_id'] ?? null,
+                    ];
+                    foreach (AbnahmeKamin::FELDER as $feld) {
+                        $daten[$feld] = self::leerZuNull($k[$feld] ?? null);
+                    }
+
+                    $kamin = !empty($k['id'])
+                        ? AbnahmeKamin::where('abnahmeprotokoll_id', $p->id)->find($k['id'])
+                        : null;
+
+                    if ($kamin) {
+                        $kamin->update($daten);
+                    } else {
+                        $kamin = AbnahmeKamin::create($daten);
+                        $this->kamine[$i]['id'] = $kamin->id;
+                    }
+                }
+
+                return $p;
+            });
+
+            $this->geloeschteKamine = [];
+
+            if ($neu) {
+                Log::info('Abnahmeprotokoll erstellt', ['id' => $p->id, 'gebaeude_id' => $this->gebaeudeId]);
+
+                $anzahl = count($this->kamine);
+                $this->gebaeudeProtokoll(
+                    'Abnahmeprotokoll Nr. ' . ($p->pruefung_nr ?: $p->id) . ' angelegt (' . $anzahl . ' ' . ($anzahl === 1 ? 'Kamin' : 'Kamine') . ')',
+                    ['aktion' => 'angelegt', 'abnahmeprotokoll_id' => $p->id, 'kamine' => $anzahl]
+                );
+
+                session()->flash('abnahme_meldung', 'Abnahmeprotokoll angelegt.');
+                $this->redirectRoute('abnahme.edit', ['id' => $p->id]);
                 return;
             }
 
-            $daten['user_id'] = auth()->id();
-            $p = Abnahmeprotokoll::create($daten);
-            Log::info('Abnahmeprotokoll erstellt', ['id' => $p->id, 'gebaeude_id' => $this->gebaeudeId]);
-
-            $this->gebaeudeProtokoll(
-                'Abnahmeprotokoll Nr. ' . ($p->pruefung_nr ?: $p->id) . ' angelegt'
-                    . ' (Abgasanlage ' . ($p->abgasanlage_nr ?: '1') . '/' . ($p->abgasanlage_von ?: '1') . ')',
-                ['aktion' => 'angelegt', 'abnahmeprotokoll_id' => $p->id]
-            );
-
-            session()->flash('abnahme_meldung', 'Abnahmeprotokoll angelegt.');
-            $this->redirectRoute('abnahme.edit', ['id' => $p->id]);
+            Log::info('Abnahmeprotokoll aktualisiert', ['id' => $p->id]);
+            $this->meldung = 'Gespeichert.';
         } catch (\Throwable $e) {
             Log::error('Abnahmeprotokoll speichern fehlgeschlagen', [
                 'id'     => $this->protokollId,
@@ -201,51 +352,23 @@ class AbnahmeprotokollEdit extends Component
     }
 
     // ═══════════════════════════════════════════════════════════
-    // 📄 KOPIEREN (nächste Abgasanlage im selben Gebäude)
-    // ═══════════════════════════════════════════════════════════
-
-    public function kopieren(): void
-    {
-        if (!$this->protokollId) {
-            return;
-        }
-
-        $alt = Abnahmeprotokoll::findOrFail($this->protokollId);
-        $neu = $alt->replicate([
-            'versendet_am', 'versendet_an',
-            'signiert_pfad', 'signiert_dateiname', 'signiert_typ', 'signiert_am',
-        ]);
-
-        $neu->pruefung_nr    = Abnahmeprotokoll::naechsteNummer();
-        $neu->datum          = now('Europe/Rome')->toDateString();
-        $neu->user_id        = auth()->id();
-        $neu->abgasanlage_nr = is_numeric($alt->abgasanlage_nr) ? (string) ((int) $alt->abgasanlage_nr + 1) : $alt->abgasanlage_nr;
-        $neu->save();
-
-        Log::info('Abnahmeprotokoll kopiert', ['von' => $alt->id, 'neu' => $neu->id]);
-
-        $this->gebaeudeProtokoll(
-            'Abnahmeprotokoll Nr. ' . ($neu->pruefung_nr ?: $neu->id) . ' angelegt'
-                . ' (Kopie von Nr. ' . ($alt->pruefung_nr ?: $alt->id) . ', Abgasanlage ' . $neu->abgasanlage_nr . '/' . $neu->abgasanlage_von . ')',
-            ['aktion' => 'angelegt', 'abnahmeprotokoll_id' => $neu->id, 'kopie_von' => $alt->id]
-        );
-
-        session()->flash('abnahme_meldung', 'Kopie angelegt – Abgasanlage ' . $neu->abgasanlage_nr . '.');
-        $this->redirectRoute('abnahme.edit', ['id' => $neu->id]);
-    }
-
-    // ═══════════════════════════════════════════════════════════
     // 🗑️ LÖSCHEN
     // ═══════════════════════════════════════════════════════════
 
     public function loeschen(): void
     {
-        if (!$this->protokollId) {
+        if (!$this->protokollId || $this->istGesperrt()) {
             return;
         }
 
-        Abnahmeprotokoll::findOrFail($this->protokollId)->delete();
-        Log::info('Abnahmeprotokoll gelöscht', ['id' => $this->protokollId]);
+        $p = Abnahmeprotokoll::findOrFail($this->protokollId);
+        $p->delete();
+        Log::info('Abnahmeprotokoll gelöscht', ['id' => $p->id]);
+
+        $this->gebaeudeProtokoll(
+            'Abnahmeprotokoll Nr. ' . ($p->pruefung_nr ?: $p->id) . ' gelöscht',
+            ['aktion' => 'geloescht', 'abnahmeprotokoll_id' => $p->id]
+        );
 
         session()->flash('success', 'Abnahmeprotokoll gelöscht.');
         $this->redirectRoute('gebaeude.edit', ['id' => $this->gebaeudeId]);
@@ -262,8 +385,7 @@ class AbnahmeprotokollEdit extends Component
             return;
         }
 
-        // Vorher speichern, damit das PDF aktuell ist (nur wenn noch nicht signiert)
-        if (!Abnahmeprotokoll::find($this->protokollId)?->istSigniert()) {
+        if (!$this->istGesperrt()) {
             $this->speichern();
             if ($this->fehler) {
                 return;
@@ -271,11 +393,10 @@ class AbnahmeprotokollEdit extends Component
         }
         $this->unsigniertSenden = false;
 
-        $p = Abnahmeprotokoll::with(['gebaeude.rechnungsempfaenger', 'gebaeude.postadresse', 'installateur'])
+        $p = Abnahmeprotokoll::with(['gebaeude.rechnungsempfaenger', 'gebaeude.postadresse', 'kamine.installateur'])
             ->findOrFail($this->protokollId);
         $g = $p->gebaeude;
 
-        // Empfänger-Vorschläge sammeln (doppelte E-Mails nur einmal)
         $vorschlaege = [];
         $hinzu = function (?string $email, string $name, bool $aktiv) use (&$vorschlaege) {
             $email = trim((string) $email);
@@ -299,7 +420,12 @@ class AbnahmeprotokollEdit extends Component
         }
 
         $hinzu($g?->email, 'Gebäude', false);
-        $hinzu($p->installateur?->email, 'Installateur · ' . ($p->installateur?->name ?? ''), false);
+
+        foreach ($p->kamine as $k) {
+            if ($k->installateur) {
+                $hinzu($k->installateur->email, 'Installateur · ' . $k->installateur->name, false);
+            }
+        }
 
         $this->emailEmpfaenger = array_values($vorschlaege);
         $this->neueEmail = '';
@@ -308,24 +434,29 @@ class AbnahmeprotokollEdit extends Component
         // Betreff + Text
         $nr = $p->pruefung_nr ?: $p->id;
         $ort = trim(($p->st_anschrift ?? '') . ', ' . ($p->st_wohnort ?? ''), ', ');
+        $anzahl = $p->kamine->count();
         $this->emailBetreff = "Abnahmeprotokoll / Verbale di collaudo Nr. {$nr}" . ($ort ? " – {$ort}" : '');
 
+        $gesamt = $p->gesamtErgebnis();
+        $ergebnisDe = $gesamt ? trim(explode('/', $gesamt)[0]) : '';
+        $ergebnisIt = $gesamt ? trim(explode('/', $gesamt)[1] ?? '') : '';
+
         $profil = Unternehmensprofil::first();
-        $ergebnisDe = $p->ergebnis ? explode('/', $p->ergebnis)[0] : '';
-        $ergebnisIt = $p->ergebnis ? (explode('/', $p->ergebnis)[1] ?? '') : '';
 
         $this->emailText =
             "Sehr geehrte Damen und Herren,\n\n"
             . "anbei erhalten Sie das Abnahmeprotokoll (Technischer Bericht) Nr. {$nr}"
-            . ($ort ? " für die Abgasanlage in {$ort}" : '') . "."
-            . ($ergebnisDe ? "\nErgebnis: {$ergebnisDe}." : '')
+            . ($ort ? " für {$ort}" : '')
+            . " mit " . $anzahl . ($anzahl === 1 ? ' Abgasanlage' : ' Abgasanlagen') . "."
+            . ($ergebnisDe ? "\nGesamtergebnis: {$ergebnisDe}." : '')
             . "\n\nGemäß Art. 47 des D.LH Nr. 27/2009 ist das Protokoll dem Eigentümer und der zuständigen Gemeinde zu übermitteln."
             . "\n\nMit freundlichen Grüßen"
             . "\n\n────────────────\n\n"
             . "Gentili Signore e Signori,\n\n"
             . "in allegato trasmettiamo il verbale di collaudo (relazione tecnica) n. {$nr}"
-            . ($ort ? " relativo al sistema di evacuazione fumi in {$ort}" : '') . "."
-            . ($ergebnisIt ? "\nRisultato: " . trim($ergebnisIt) . "." : '')
+            . ($ort ? " relativo a {$ort}" : '')
+            . " con " . $anzahl . ($anzahl === 1 ? ' sistema di evacuazione fumi' : ' sistemi di evacuazione fumi') . "."
+            . ($ergebnisIt ? "\nRisultato complessivo: {$ergebnisIt}." : '')
             . "\n\nAi sensi dell'art. 47 del D.P.P. n. 27/2009 il verbale va consegnato al proprietario e al comune competente."
             . "\n\nCordiali saluti"
             . ($profil?->email_signatur ? "\n\n" . $profil->email_signatur : '');
@@ -370,7 +501,6 @@ class AbnahmeprotokollEdit extends Component
     {
         $this->emailFehler = null;
 
-        // Noch nicht hinzugefügte Adresse im Eingabefeld mitnehmen
         if (trim($this->neueEmail) !== '') {
             $this->empfaengerHinzufuegen();
             if ($this->emailFehler) {
@@ -400,14 +530,14 @@ class AbnahmeprotokollEdit extends Component
         }
 
         try {
-            $p = Abnahmeprotokoll::with('gebaeude')->findOrFail($this->protokollId);
+            $p = Abnahmeprotokoll::with(['gebaeude', 'kamine'])->findOrFail($this->protokollId);
 
             if ($p->istSigniert()) {
-                $pdfInhalt = $p->signiertInhalt();
+                $anhang    = $p->signiertInhalt();
                 $dateiname = $p->signiert_dateiname;
                 $mime      = $p->signiertMime();
             } elseif ($this->unsigniertSenden) {
-                $pdfInhalt = $p->pdf()->output();
+                $anhang    = $p->pdf()->output();
                 $dateiname = $p->pdfDateiname();
                 $mime      = 'application/pdf';
             } else {
@@ -432,13 +562,13 @@ class AbnahmeprotokollEdit extends Component
             $text    = $this->emailText;
 
             Mail::mailer($mailerName)->send([], [], function ($message) use (
-                $empfaenger, $absenderEmail, $absenderName, $betreff, $text, $pdfInhalt, $dateiname, $mime, $profil
+                $empfaenger, $absenderEmail, $absenderName, $betreff, $text, $anhang, $dateiname, $mime, $profil
             ) {
                 $message->to($empfaenger)
                     ->from($absenderEmail, $absenderName)
                     ->subject($betreff)
                     ->text($text)
-                    ->attachData($pdfInhalt, $dateiname, ['mime' => $mime]);
+                    ->attachData($anhang, $dateiname, ['mime' => $mime]);
 
                 if ($profil->email_cc) {
                     $message->cc($profil->email_cc);
@@ -477,7 +607,6 @@ class AbnahmeprotokollEdit extends Component
     // ✍️ DIGITALE SIGNATUR (firma digitale)
     // ═══════════════════════════════════════════════════════════
 
-    /** Wird automatisch aufgerufen, sobald eine Datei gewählt wurde */
     public function updatedSignierteDatei(): void
     {
         $this->signaturHochladen();
@@ -493,7 +622,7 @@ class AbnahmeprotokollEdit extends Component
         }
 
         $this->validate([
-            'signierteDatei' => 'required|file|max:20480', // 20 MB
+            'signierteDatei' => 'required|file|max:20480',
         ], [], ['signierteDatei' => 'Signierte Datei']);
 
         $original = $this->signierteDatei->getClientOriginalName();
@@ -517,7 +646,6 @@ class AbnahmeprotokollEdit extends Component
         try {
             $p = Abnahmeprotokoll::with('gebaeude')->findOrFail($this->protokollId);
 
-            // Alte signierte Datei entfernen
             if ($p->signiert_pfad) {
                 Storage::disk('local')->delete($p->signiert_pfad);
             }
@@ -584,8 +712,7 @@ class AbnahmeprotokollEdit extends Component
     /**
      * Schreibt einen Eintrag in das Protokoll (Log) des Gebäudes.
      * Gibt es im Enum GebaeudeLogTyp einen Typ ABNAHME, wird dieser verwendet,
-     * sonst wird der Eintrag als Notiz angelegt.
-     * Ein Fehler hier bricht das Speichern/Versenden NICHT ab.
+     * sonst wird der Eintrag als Notiz angelegt. Fehler brechen nichts ab.
      */
     private function gebaeudeProtokoll(string $text, array $metadata = []): void
     {
@@ -622,6 +749,8 @@ class AbnahmeprotokollEdit extends Component
                 ->get(['id', 'name', 'strasse', 'hausnummer', 'plz', 'wohnort'])
             : collect();
 
+        $this->aktiv = max(0, min($this->aktiv, count($this->kamine) - 1));
+
         return view('livewire.abnahme.abnahmeprotokoll-edit', [
             'gebaeude'    => Gebaeude::find($this->gebaeudeId),
             'optionen'    => Abnahmeprotokoll::OPTIONEN,
@@ -630,6 +759,7 @@ class AbnahmeprotokollEdit extends Component
                 ? Abnahmeprotokoll::select('id', 'versendet_am', 'versendet_an', 'signiert_pfad', 'signiert_dateiname', 'signiert_typ', 'signiert_am')
                     ->find($this->protokollId)
                 : null,
+            'gesamt'      => Abnahmeprotokoll::berechneGesamt(array_column($this->kamine, 'ergebnis')),
         ])->extends('layouts.app')->section('content');
     }
 }

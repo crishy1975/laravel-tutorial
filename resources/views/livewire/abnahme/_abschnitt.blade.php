@@ -1,6 +1,13 @@
 {{-- Pfad: resources/views/livewire/abnahme/_abschnitt.blade.php --}}
-{{-- Erwartet: $nr, $titel, $icon, $felder ([feld, label, typ, breite]), $optionen, $f --}}
-<div class="ab-karte" id="abschnitt-{{ str_replace('.', '-', $nr) }}" data-abschnitt="{{ str_replace('.', '-', $nr) }}">
+{{--
+    Erwartet:
+      $nr, $titel, $icon, $felder ([feld, "Label DE / IT", typ, breite]), $optionen
+      $prefix  – wire:model-Präfix, z.B. "f" oder "kamine.0"
+      $werte   – aktuelle Werte (Array) für Anzeige/Status
+      $uid     – eindeutiger Schlüssel (für IDs der Radio-Buttons)
+--}}
+@php $anker = str_replace('.', '-', $nr); @endphp
+<div class="ab-karte" id="abschnitt-{{ $anker }}" data-abschnitt="{{ $anker }}">
     <div class="ab-kopf">
         <span class="ab-nr">{{ $nr }}</span>
         <i class="bi {{ $icon }} ab-icon"></i>
@@ -15,15 +22,16 @@
                 @php
                     [$labelDe, $labelIt] = array_pad(explode(' / ', $label, 2), 2, '');
                     $opts = $optionen[$feld] ?? [];
-                    // Wenige, kurze Optionen → Buttons statt Dropdown
                     $alsButtons = $typ === 'select'
                         && count($opts) <= 4
                         && max(array_map('mb_strlen', $opts ?: [''])) <= 70;
-                    $aktuell = $f[$feld] ?? '';
+                    $aktuell = $werte[$feld] ?? '';
+                    $model = $prefix . '.' . $feld;
+                    $htmlId = 'f-' . $uid . '-' . $feld;
                 @endphp
 
                 <div class="col-12 col-md-{{ $breite }}">
-                    <label class="ab-label" for="f-{{ $feld }}">
+                    <label class="ab-label" for="{{ $htmlId }}">
                         {{ $labelDe }}
                         @if($labelIt)<span class="ab-label-it">{{ $labelIt }}</span>@endif
                     </label>
@@ -31,17 +39,14 @@
                     @if($alsButtons)
                         <div class="ab-optionen">
                             @foreach($opts as $i => $opt)
-                                @php
-                                    $farbe = \App\Models\Abnahmeprotokoll::wertFarbe($opt);
-                                    $id = 'f-' . $feld . '-' . $i;
-                                @endphp
-                                <input type="radio" class="btn-check" id="{{ $id }}"
-                                       wire:model.live="f.{{ $feld }}" value="{{ $opt }}" autocomplete="off">
-                                <label class="btn btn-sm btn-outline-{{ $farbe }} ab-opt" for="{{ $id }}">{{ $opt }}</label>
+                                @php $farbe = \App\Models\Abnahmeprotokoll::wertFarbe($opt); @endphp
+                                <input type="radio" class="btn-check" id="{{ $htmlId }}-{{ $i }}"
+                                       wire:model.live="{{ $model }}" value="{{ $opt }}" autocomplete="off">
+                                <label class="btn btn-sm btn-outline-{{ $farbe }} ab-opt" for="{{ $htmlId }}-{{ $i }}">{{ $opt }}</label>
                             @endforeach
                             @if($aktuell !== '' && $aktuell !== null)
                                 <button type="button" class="btn btn-sm btn-link text-muted px-1"
-                                        wire:click="$set('f.{{ $feld }}', '')" title="Auswahl entfernen">
+                                        wire:click="$set('{{ $model }}', '')" title="Auswahl entfernen">
                                     <i class="bi bi-x-circle"></i>
                                 </button>
                             @endif
@@ -49,9 +54,9 @@
                     @else
                         @switch($typ)
                             @case('select')
-                                <select id="f-{{ $feld }}"
+                                <select id="{{ $htmlId }}"
                                         class="form-select {{ $aktuell ? 'ab-gefuellt' : '' }}"
-                                        wire:model.live="f.{{ $feld }}">
+                                        wire:model.live="{{ $model }}">
                                     <option value="">– bitte wählen / prego scegliere –</option>
                                     @foreach($opts as $opt)
                                         <option value="{{ $opt }}">{{ $opt }}</option>
@@ -60,19 +65,19 @@
                                 @break
 
                             @case('textarea')
-                                <textarea id="f-{{ $feld }}" class="form-control" rows="2" wire:model="f.{{ $feld }}"></textarea>
+                                <textarea id="{{ $htmlId }}" class="form-control" rows="2" wire:model="{{ $model }}"></textarea>
                                 @break
 
                             @case('date')
-                                <input id="f-{{ $feld }}" type="date" class="form-control" wire:model="f.{{ $feld }}">
+                                <input id="{{ $htmlId }}" type="date" class="form-control" wire:model="{{ $model }}">
                                 @break
 
                             @case('number')
-                                <input id="f-{{ $feld }}" type="number" min="0" inputmode="numeric" class="form-control" wire:model="f.{{ $feld }}">
+                                <input id="{{ $htmlId }}" type="number" min="0" inputmode="numeric" class="form-control" wire:model="{{ $model }}">
                                 @break
 
                             @default
-                                <input id="f-{{ $feld }}" type="text" class="form-control" wire:model="f.{{ $feld }}">
+                                <input id="{{ $htmlId }}" type="text" class="form-control" wire:model="{{ $model }}">
                         @endswitch
                     @endif
                 </div>
