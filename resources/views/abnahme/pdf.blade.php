@@ -4,7 +4,17 @@
     $d = fn ($datum) => $datum ? $datum->format('d.m.Y') : '';
     $nl = fn ($wert) => nl2br(e((string) ($wert ?? '')));
     $einheit = fn ($wert, $e) => ($wert === null || $wert === '') ? '' : $wert . ' ' . $e;
-    $geeignet = $p->ergebnis ? $p->istGeeignet() : null;
+    $farbe = function ($wert) {
+        if (!$wert) return '';
+        if (preg_match('/^(positiv|ja\/|keine sichtbaren|geeignet|vorhanden\/)/u', $wert)) return 'pos';
+        if (preg_match('/^(negativ|nein\/|sichtbare|nicht geeignet|nicht ausreichend)/u', $wert)) return 'neg';
+        return '';
+    };
+
+    $kamine = $p->kamine;
+    $anzahl = $kamine->count();
+    $gesamt = $p->gesamtErgebnis();
+    $geeignet = $gesamt ? $p->istGeeignet() : null;
 @endphp
 <!DOCTYPE html>
 <html lang="de">
@@ -56,23 +66,24 @@
     .unterschrift td { width: 42%; text-align: center; font-size: 6.8pt; color: #3a4654; padding-top: 3pt; border-top: .8pt solid #1d2733; }
     .unterschrift td.leer { width: 16%; border-top: none; }
 
+    /* ── Kamine ── */
+    .uebersicht { width: 100%; border-collapse: collapse; margin-bottom: 4pt; }
+    .uebersicht th { background: #e9eef5; color: #1f3b63; font-size: 6.6pt; text-align: left; padding: 2pt 5pt; border-bottom: .8pt solid #1f3b63; }
+    .uebersicht td { font-size: 7pt; padding: 2pt 5pt; border-bottom: .5pt solid #d5dce5; }
+    .kamin-kopf { margin-top: 10pt; background: #1f3b63; color: #fff; padding: 4pt 7pt; font-size: 9pt; font-weight: bold; page-break-after: avoid; }
+    .kamin-kopf .erg { float: right; font-size: 8pt; padding: 0 5pt; }
+    .kamin-kopf .erg-ok { background: #1e7d3c; }
+    .kamin-kopf .erg-nok { background: #b3261e; }
+    .kamin-kopf .erg-offen { background: #8a96a3; }
+    .kamin-rahmen { border-left: 2pt solid #1f3b63; padding-left: 5pt; }
+
     .fuss { position: fixed; bottom: -9mm; left: 0; right: 0; font-size: 6pt; color: #8a96a3; border-top: .5pt solid #d5dce5; padding-top: 2pt; }
 </style>
 </head>
 <body>
 
-@php
-    // Farbe für Ergebniswerte
-    $farbe = function ($wert) {
-        if (!$wert) return '';
-        if (preg_match('/^(positiv|ja\/|keine sichtbaren|geeignet|vorhanden\/)/u', $wert)) return 'pos';
-        if (preg_match('/^(negativ|nein\/|sichtbare|nicht geeignet|nicht ausreichend)/u', $wert)) return 'neg';
-        return '';
-    };
-@endphp
-
 <div class="fuss">
-    Technischer Bericht / Relazione tecnica · Nr. {{ $v($p->pruefung_nr) }} · Abgasanlage {{ $v($p->abgasanlage_nr) }}/{{ $v($p->abgasanlage_von) }}{{ $p->gebaeude?->codex ? ' · ' . $p->gebaeude->codex : '' }}
+    Technischer Bericht / Relazione tecnica · Nr. {{ $v($p->pruefung_nr) }} · {{ $anzahl }} {{ $anzahl === 1 ? 'Abgasanlage / sistema' : 'Abgasanlagen / sistemi' }}{{ $p->gebaeude?->codex ? ' · ' . $p->gebaeude->codex : '' }}
 </div>
 
 {{-- ═══ KOPF ═══ --}}
@@ -93,21 +104,37 @@
     </tr>
 </table>
 
-{{-- ═══ 1. ERGEBNIS ═══ --}}
-<div class="titel-abschnitt"><span class="num">1</span> Ergebnis der Abgasanlage / Risultato del sistema di evacuazione fumi</div>
+{{-- ═══ 1. GESAMTERGEBNIS + ÜBERSICHT ═══ --}}
+<div class="titel-abschnitt"><span class="num">1</span> Ergebnis der Abgasanlagen / Risultato dei sistemi di evacuazione fumi</div>
 <table class="banner">
     <tr>
         <td class="status {{ $geeignet === null ? 'status-offen' : ($geeignet ? 'status-ok' : 'status-nok') }}">
-            {{ $geeignet === null ? '—' : ($geeignet ? '✔ ' : '✘ ') . $p->ergebnis }}
+            {{ $geeignet === null ? '—' : ($geeignet ? '✔ ' : '✘ ') . $gesamt }}
         </td>
         <td class="info">
-            Abgasanlage / sistema: <strong>{{ $v($p->abgasanlage_nr) }}</strong> von / di <strong>{{ $v($p->abgasanlage_von) }}</strong>
-            @if($p->ergebnis_bemerkung)
-                <br>{!! $nl($p->ergebnis_bemerkung) !!}
-            @endif
+            Gesamtergebnis / risultato complessivo<br>
+            Anzahl Abgasanlagen / n. sistemi: <strong>{{ $anzahl }}</strong>
         </td>
     </tr>
 </table>
+@if($anzahl > 1)
+<table class="uebersicht">
+    <tr>
+        <th style="width:26%">Abgasanlage / sistema</th>
+        <th>Typ / tipo</th>
+        <th>Brennstoff / combustibile</th>
+        <th style="width:20%">Ergebnis / risultato</th>
+    </tr>
+    @foreach($kamine as $i => $k)
+    <tr>
+        <td><strong>{{ $i + 1 }}</strong>{{ $k->bezeichnung ? ' – ' . $k->bezeichnung : '' }}</td>
+        <td>{{ $v($k->kamin_typ) }}</td>
+        <td>{{ $v($k->brennstoff) }}</td>
+        <td class="{{ $farbe($k->ergebnis) }}"><strong>{{ $v($k->ergebnis) }}</strong></td>
+    </tr>
+    @endforeach
+</table>
+@endif
 
 {{-- ═══ 2. ERKENNUNGSDATEN ═══ --}}
 <div class="titel-abschnitt"><span class="num">2</span> Allgemeine Erkennungsdaten / Dati identificativi di carattere generale</div>
@@ -138,95 +165,107 @@
     </tr>
 </table>
 
-{{-- ═══ 3. EIGENSCHAFTEN ═══ --}}
-<div class="titel-abschnitt"><span class="num">3</span> Eigenschaften / Caratteristiche</div>
-<table class="felder">
-    <tr><td colspan="4" class="sub">3.1 Angeschlossenes Gerät / Apparecchio raccordato</td></tr>
-    <tr>
-        <td class="l">Anzahl Geräte / n. apparecchi</td><td class="w">{{ $v($p->geraet_anzahl) }}</td>
-        <td class="l2">Leistung / potenzialità</td><td class="w">{{ $einheit($p->geraet_leistung_kw, 'kW') }}</td>
-    </tr>
-    <tr>
-        <td class="l">Brennstoff / combustibile</td><td class="w">{{ $v($p->brennstoff) }}</td>
-        <td class="l2">Typ / tipo</td><td class="w">{{ $v($p->geraet_typ) }}</td>
-    </tr>
-    <tr><td class="l">Verwendung / utilizzo</td><td class="w" colspan="3">{{ $v($p->verwendung) }}</td></tr>
+{{-- ═══ PRO KAMIN: 1 · 3 · 4 ═══ --}}
+@foreach($kamine as $i => $k)
+    @php $kGeeignet = $k->ergebnis ? $k->istGeeignet() : null; @endphp
 
-    <tr><td colspan="4" class="sub">3.2 Abgasanlage / Sistema di evacuazione fumi</td></tr>
-    <tr>
-        <td class="l">Zustand / stato</td><td class="w">{{ $v($p->kamin_zustand) }}</td>
-        <td class="l2">Typ / tipo</td><td class="w">{{ $v($p->kamin_typ) }}</td>
-    </tr>
-    <tr><td class="l">Angewandte Norm / normativa</td><td class="w" colspan="3">{{ $v($p->norm) }}</td></tr>
-    <tr>
-        <td class="l">Länge / lunghezza</td><td class="w">{{ $einheit($p->laenge_m, 'm') }}</td>
-        <td class="l2">Durchmesser / diametro</td><td class="w">{{ $einheit($p->durchmesser_mm, 'mm') }}</td>
-    </tr>
-    @if($p->kamin_bemerkung)
-    <tr><td class="l">Bemerkung / annotazione</td><td colspan="3" class="text">{!! $nl($p->kamin_bemerkung) !!}</td></tr>
-    @endif
+    <div class="kamin-kopf">
+        <span class="erg {{ $kGeeignet === null ? 'erg-offen' : ($kGeeignet ? 'erg-ok' : 'erg-nok') }}">
+            {{ $kGeeignet === null ? 'offen / aperto' : $k->ergebnis }}
+        </span>
+        Abgasanlage / sistema {{ $i + 1 }} von / di {{ $anzahl }}{{ $k->bezeichnung ? ' – ' . $k->bezeichnung : '' }}
+    </div>
 
-    <tr><td colspan="4" class="sub">3.3 Material / Materiale del camino</td></tr>
-    <tr>
-        <td class="l">Innere Schicht / parete interna</td><td class="w">{{ $v($p->mat_innen) }}</td>
-        <td class="l2">Äußere Schicht / parete esterna</td><td class="w">{{ $v($p->mat_aussen) }}</td>
-    </tr>
-    <tr><td class="l">Isolierung / isolamento</td><td class="w" colspan="3">{{ $v($p->mat_isolierung) }}</td></tr>
-    @if($p->mat_bemerkung)
-    <tr><td class="l">Bemerkung / annotazione</td><td colspan="3" class="text">{!! $nl($p->mat_bemerkung) !!}</td></tr>
-    @endif
+    <div class="kamin-rahmen">
+    <table class="felder">
+        @if($k->ergebnis_bemerkung)
+        <tr><td class="l">1.1 Bemerkung zum Ergebnis / descrizione</td><td colspan="3" class="text">{!! $nl($k->ergebnis_bemerkung) !!}</td></tr>
+        @endif
 
-    <tr><td colspan="4" class="sub">3.4 Installationsfirma / Installatore del camino</td></tr>
-    <tr><td class="l">Name / Nome</td><td class="w" colspan="3">{{ $v($p->inst_name) }}</td></tr>
+        <tr><td colspan="4" class="sub">3.1 Angeschlossenes Gerät / Apparecchio raccordato</td></tr>
+        <tr>
+            <td class="l">Anzahl Geräte / n. apparecchi</td><td class="w">{{ $v($k->geraet_anzahl) }}</td>
+            <td class="l2">Leistung / potenzialità</td><td class="w">{{ $einheit($k->geraet_leistung_kw, 'kW') }}</td>
+        </tr>
+        <tr>
+            <td class="l">Brennstoff / combustibile</td><td class="w">{{ $v($k->brennstoff) }}</td>
+            <td class="l2">Typ / tipo</td><td class="w">{{ $v($k->geraet_typ) }}</td>
+        </tr>
+        <tr><td class="l">Verwendung / utilizzo</td><td class="w" colspan="3">{{ $v($k->verwendung) }}</td></tr>
 
-    <tr><td colspan="4" class="sub">3.5 Konformitätserklärung Kamin / Dichiarazione di conformità camino</td></tr>
-    <tr>
-        <td class="l">Vorhanden / presente</td><td class="w {{ $farbe($p->konf_kamin_vorhanden) }}">{{ $v($p->konf_kamin_vorhanden) }}</td>
-        <td class="l2">Nr. / n. · Datum / data</td><td class="w">{{ $v($p->konf_kamin_nr) }}{{ $p->konf_kamin_nr && $p->konf_kamin_datum ? ' · ' : '' }}{{ $d($p->konf_kamin_datum) }}</td>
-    </tr>
-    <tr><td class="l">ausgestellt von / rilasciata da</td><td class="w" colspan="3">{{ $v($p->konf_kamin_von) }}</td></tr>
+        <tr><td colspan="4" class="sub">3.2 Abgasanlage / Sistema di evacuazione fumi</td></tr>
+        <tr>
+            <td class="l">Zustand / stato</td><td class="w">{{ $v($k->kamin_zustand) }}</td>
+            <td class="l2">Typ / tipo</td><td class="w">{{ $v($k->kamin_typ) }}</td>
+        </tr>
+        <tr><td class="l">Angewandte Norm / normativa</td><td class="w" colspan="3">{{ $v($k->norm) }}</td></tr>
+        <tr>
+            <td class="l">Länge / lunghezza</td><td class="w">{{ $einheit($k->laenge_m, 'm') }}</td>
+            <td class="l2">Durchmesser / diametro</td><td class="w">{{ $einheit($k->durchmesser_mm, 'mm') }}</td>
+        </tr>
+        @if($k->kamin_bemerkung)
+        <tr><td class="l">Bemerkung / annotazione</td><td colspan="3" class="text">{!! $nl($k->kamin_bemerkung) !!}</td></tr>
+        @endif
 
-    <tr><td colspan="4" class="sub">3.6 Konformitätserklärung Feuerstätte / Dichiarazione di conformità impianto</td></tr>
-    <tr>
-        <td class="l">Vorhanden / presente</td><td class="w {{ $farbe($p->konf_geraet_vorhanden) }}">{{ $v($p->konf_geraet_vorhanden) }}</td>
-        <td class="l2">Nr. / n. · Datum / data</td><td class="w">{{ $v($p->konf_geraet_nr) }}{{ $p->konf_geraet_nr && $p->konf_geraet_datum ? ' · ' : '' }}{{ $d($p->konf_geraet_datum) }}</td>
-    </tr>
-    <tr><td class="l">ausgestellt von / rilasciata da</td><td class="w" colspan="3">{{ $v($p->konf_geraet_von) }}</td></tr>
+        <tr><td colspan="4" class="sub">3.3 Material / Materiale del camino</td></tr>
+        <tr>
+            <td class="l">Innere Schicht / parete interna</td><td class="w">{{ $v($k->mat_innen) }}</td>
+            <td class="l2">Äußere Schicht / parete esterna</td><td class="w">{{ $v($k->mat_aussen) }}</td>
+        </tr>
+        <tr><td class="l">Isolierung / isolamento</td><td class="w" colspan="3">{{ $v($k->mat_isolierung) }}</td></tr>
+        @if($k->mat_bemerkung)
+        <tr><td class="l">Bemerkung / annotazione</td><td colspan="3" class="text">{!! $nl($k->mat_bemerkung) !!}</td></tr>
+        @endif
 
-    <tr><td colspan="4" class="sub">3.7 Zulassung / Caratteristiche della certificazione</td></tr>
-    <tr>
-        <td class="l">max. Durchschnittstemp. / temp. media mass.</td><td class="w">{{ $einheit($p->zul_temp_c, '°C') }}</td>
-        <td class="l2">Betriebsweise / funzione</td><td class="w">{{ $v($p->zul_betriebsweise) }}</td>
-    </tr>
-    <tr>
-        <td class="l">Abstand brennb. Material / distanza mat. comb.</td><td class="w">{{ $einheit($p->zul_abstand_mm, 'mm') }}</td>
-        <td class="l2">Ausbrandsicher / resist. al fuoco</td><td class="w {{ $farbe($p->zul_ausbrandsicher) }}">{{ $v($p->zul_ausbrandsicher) }}</td>
-    </tr>
-    <tr>
-        <td class="l">Kondensatbeständig / resist. all'umido</td><td class="w">{{ $v($p->zul_kondensat) }}</td>
-        <td class="l2">Kennzeichnung / designazione</td><td class="w">{{ $v($p->zul_kennzeichnung) }}</td>
-    </tr>
-</table>
+        <tr><td colspan="4" class="sub">3.4 Installationsfirma / Installatore del camino</td></tr>
+        <tr><td class="l">Name / Nome</td><td class="w" colspan="3">{{ $v($k->inst_name) }}</td></tr>
 
-{{-- ═══ 4. ERGEBNIS DER ÜBERPRÜFUNG ═══ --}}
-<div class="titel-abschnitt"><span class="num">4</span> Ergebnisse der Überprüfung / Risultati del controllo</div>
-<table class="felder">
-    <tr>
-        <td class="l">Strukturelle Eigenschaften / caratt. strutturali</td><td class="w {{ $farbe($p->erg_struktur) }}">{{ $v($p->erg_struktur) }}</td>
-        <td class="l2">Zuluft / aerazione</td><td class="w {{ $farbe($p->erg_zuluft) }}">{{ $v($p->erg_zuluft) }}</td>
-    </tr>
-    <tr>
-        <td class="l">Dichtheit / tenuta</td><td class="w {{ $farbe($p->erg_dichtheit) }}">{{ $v($p->erg_dichtheit) }}</td>
-        <td class="l2">Innenbeschau / videoispezione</td><td class="w {{ $farbe($p->erg_innenbeschau) }}">{{ $v($p->erg_innenbeschau) }}</td>
-    </tr>
-    <tr>
-        <td class="l">Absturzsicherung Dach / dispositivi anticaduta</td><td class="w {{ $farbe($p->erg_sicherheit_dach) }}">{{ $v($p->erg_sicherheit_dach) }}</td>
-        <td class="l2">Datum / data</td><td class="w">{{ $d($p->datum) }}</td>
-    </tr>
-    @if($p->erg_bemerkung)
-    <tr><td class="l">Bemerkung / note</td><td colspan="3" class="text">{!! $nl($p->erg_bemerkung) !!}</td></tr>
-    @endif
-</table>
+        <tr><td colspan="4" class="sub">3.5 Konformitätserklärung Kamin / Dichiarazione di conformità camino</td></tr>
+        <tr>
+            <td class="l">Vorhanden / presente</td><td class="w {{ $farbe($k->konf_kamin_vorhanden) }}">{{ $v($k->konf_kamin_vorhanden) }}</td>
+            <td class="l2">Nr. / n. · Datum / data</td><td class="w">{{ $v($k->konf_kamin_nr) }}{{ $k->konf_kamin_nr && $k->konf_kamin_datum ? ' · ' : '' }}{{ $d($k->konf_kamin_datum) }}</td>
+        </tr>
+        <tr><td class="l">ausgestellt von / rilasciata da</td><td class="w" colspan="3">{{ $v($k->konf_kamin_von) }}</td></tr>
+
+        <tr><td colspan="4" class="sub">3.6 Konformitätserklärung Feuerstätte / Dichiarazione di conformità impianto</td></tr>
+        <tr>
+            <td class="l">Vorhanden / presente</td><td class="w {{ $farbe($k->konf_geraet_vorhanden) }}">{{ $v($k->konf_geraet_vorhanden) }}</td>
+            <td class="l2">Nr. / n. · Datum / data</td><td class="w">{{ $v($k->konf_geraet_nr) }}{{ $k->konf_geraet_nr && $k->konf_geraet_datum ? ' · ' : '' }}{{ $d($k->konf_geraet_datum) }}</td>
+        </tr>
+        <tr><td class="l">ausgestellt von / rilasciata da</td><td class="w" colspan="3">{{ $v($k->konf_geraet_von) }}</td></tr>
+
+        <tr><td colspan="4" class="sub">3.7 Zulassung / Caratteristiche della certificazione</td></tr>
+        <tr>
+            <td class="l">max. Durchschnittstemp. / temp. media mass.</td><td class="w">{{ $einheit($k->zul_temp_c, '°C') }}</td>
+            <td class="l2">Betriebsweise / funzione</td><td class="w">{{ $v($k->zul_betriebsweise) }}</td>
+        </tr>
+        <tr>
+            <td class="l">Abstand brennb. Material / distanza mat. comb.</td><td class="w">{{ $einheit($k->zul_abstand_mm, 'mm') }}</td>
+            <td class="l2">Ausbrandsicher / resist. al fuoco</td><td class="w {{ $farbe($k->zul_ausbrandsicher) }}">{{ $v($k->zul_ausbrandsicher) }}</td>
+        </tr>
+        <tr>
+            <td class="l">Kondensatbeständig / resist. all'umido</td><td class="w">{{ $v($k->zul_kondensat) }}</td>
+            <td class="l2">Kennzeichnung / designazione</td><td class="w">{{ $v($k->zul_kennzeichnung) }}</td>
+        </tr>
+
+        <tr><td colspan="4" class="sub">4.1 Ergebnisse der Überprüfung / Risultati del controllo</td></tr>
+        <tr>
+            <td class="l">Strukturelle Eigenschaften / caratt. strutturali</td><td class="w {{ $farbe($k->erg_struktur) }}">{{ $v($k->erg_struktur) }}</td>
+            <td class="l2">Zuluft / aerazione</td><td class="w {{ $farbe($k->erg_zuluft) }}">{{ $v($k->erg_zuluft) }}</td>
+        </tr>
+        <tr>
+            <td class="l">Dichtheit / tenuta</td><td class="w {{ $farbe($k->erg_dichtheit) }}">{{ $v($k->erg_dichtheit) }}</td>
+            <td class="l2">Innenbeschau / videoispezione</td><td class="w {{ $farbe($k->erg_innenbeschau) }}">{{ $v($k->erg_innenbeschau) }}</td>
+        </tr>
+        <tr>
+            <td class="l">Absturzsicherung Dach / dispositivi anticaduta</td><td class="w {{ $farbe($k->erg_sicherheit_dach) }}" colspan="3">{{ $v($k->erg_sicherheit_dach) }}</td>
+        </tr>
+        @if($k->erg_bemerkung)
+        <tr><td class="l">Bemerkung / note</td><td colspan="3" class="text">{!! $nl($k->erg_bemerkung) !!}</td></tr>
+        @endif
+    </table>
+    </div>
+@endforeach
 
 {{-- ═══ 5. PFLICHTEN ═══ --}}
 <div class="titel-abschnitt"><span class="num">5</span> Pflichten des Eigentümers / Obblighi del proprietario</div>
@@ -256,7 +295,7 @@
 {{-- ═══ UNTERSCHRIFTEN ═══ --}}
 <table class="unterschrift">
     <tr>
-        <td>Unterschrift Kaminkehrer<br>Firma spazzacamino</td>
+        <td>Kaminkehrer / Spazzacamino<br>{{ $v($p->kk_name) }} · {{ $d($p->datum) }}</td>
         <td class="leer"></td>
         <td>Unterschrift Betreiber<br>Firma responsabile dell'impianto</td>
     </tr>
