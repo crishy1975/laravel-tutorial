@@ -21,7 +21,7 @@
                 <div class="col-12 col-md-6">
                     <input type="text" class="form-control form-control-sm"
                            wire:model.live.debounce.300ms="suche"
-                           placeholder="Codex, Gebäude, Straße, Besitzer, Nr., Installateur…">
+                           placeholder="Codex, Gebäude, Straße, Besitzer, Nr., Installateur, Kamin…">
                 </div>
                 <div class="col-6 col-md-3">
                     <select class="form-select form-select-sm" wire:model.live="ergebnis">
@@ -63,7 +63,7 @@
                             <th style="width: 100px;">Codex</th>
                             <th>Standort</th>
                             <th>Besitzer</th>
-                            <th style="width: 70px;" class="text-center">Anlage</th>
+                            <th style="width: 80px;" class="text-center">Kamine</th>
                             <th style="width: 120px;" class="text-center">Ergebnis</th>
                             <th style="width: 130px;" class="text-end">Aktionen</th>
                         </tr>
@@ -89,7 +89,7 @@
                                     </a>
                                 </td>
                                 <td>{{ $p->bes_name }}</td>
-                                <td class="text-center">{{ $p->abgasanlage_nr }}/{{ $p->abgasanlage_von }}</td>
+                                <td class="text-center"><span class="badge bg-light text-dark border"><i class="bi bi-fire text-danger"></i> {{ $p->kamine->count() }}</span></td>
                                 <td class="text-center">
                                     @include('livewire.abnahme._ergebnis_badge', ['p' => $p])
                                 </td>
@@ -126,7 +126,7 @@
                                     <i class="bi bi-geo-alt"></i> {{ $p->st_anschrift }}, {{ $p->st_wohnort }}
                                 </div>
                                 <div class="small text-muted">
-                                    {{ $p->datum?->format('d.m.Y') }} · Nr. {{ $p->pruefung_nr }} · Anlage {{ $p->abgasanlage_nr }}/{{ $p->abgasanlage_von }}
+                                    {{ $p->datum?->format('d.m.Y') }} · Nr. {{ $p->pruefung_nr }} · {{ $p->kamine->count() }} {{ $p->kamine->count() === 1 ? 'Kamin' : 'Kamine' }}
                                 </div>
                             </a>
                             <div class="text-end flex-shrink-0">

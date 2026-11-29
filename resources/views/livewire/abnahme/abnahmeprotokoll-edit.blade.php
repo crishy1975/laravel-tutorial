@@ -1,8 +1,7 @@
 {{-- Pfad: resources/views/livewire/abnahme/abnahmeprotokoll-edit.blade.php --}}
 @php
     /**
-     * Feld-Definitionen: [feld, "Label DE / Label IT", typ, spaltenbreite md]
-     * typ: text | number | textarea | select | date
+     * Feld-Definitionen pro Kamin: [feld, "Label DE / Label IT", typ, spaltenbreite md]
      * Selects mit ≤ 4 kurzen Optionen werden automatisch als Buttons dargestellt.
      */
     $teil3a = [
@@ -22,10 +21,10 @@
             ['kamin_bemerkung', 'Bemerkung / annotazione',               'textarea', 6],
         ]],
         ['3.3', '3.3 Material / Materiale del camino', 'bi-layers', [
-            ['mat_innen',      'Innere Schicht / parete interna',           'select', 4],
-            ['mat_aussen',     'Äußere Schicht / parete esterna',           'select', 4],
+            ['mat_innen',      'Innere Schicht / parete interna',            'select', 4],
+            ['mat_aussen',     'Äußere Schicht / parete esterna',            'select', 4],
             ['mat_isolierung', 'Isolierung / isolamento, strato intermedio', 'select', 4],
-            ['mat_bemerkung',  'Bemerkung / annotazione',                   'textarea', 12],
+            ['mat_bemerkung',  'Bemerkung / annotazione',                    'textarea', 12],
         ]],
     ];
 
@@ -43,12 +42,12 @@
             ['konf_geraet_von',       'ausgestellt von / rilasciata da', 'text', 4],
         ]],
         ['3.7', '3.7 Zulassung / Certificazione', 'bi-award', [
-            ['zul_temp_c',         'max. Durchschnittstemp. °C / temp. media mass. °C', 'text', 3],
+            ['zul_temp_c',         'max. Durchschnittstemp. °C / temp. media mass. °C',    'text', 3],
             ['zul_abstand_mm',     'Abstand brennb. Material mm / distanza mat. comb. mm', 'text', 3],
-            ['zul_kennzeichnung',  'Kennzeichnung / designazione',                       'text', 6],
-            ['zul_betriebsweise',  'Betriebsweise / funzione',                           'select', 6],
-            ['zul_ausbrandsicher', 'Ausbrandsicher / resistente al fuoco',               'select', 6],
-            ['zul_kondensat',      'Kondensatbeständig / resistente all\'umido',         'select', 12],
+            ['zul_kennzeichnung',  'Kennzeichnung / designazione',                         'text', 6],
+            ['zul_betriebsweise',  'Betriebsweise / funzione',                             'select', 6],
+            ['zul_ausbrandsicher', 'Ausbrandsicher / resistente al fuoco',                 'select', 6],
+            ['zul_kondensat',      'Kondensatbeständig / resistente all\'umido',           'select', 12],
         ]],
         ['4', '4. Ergebnisse der Überprüfung / Risultati del controllo', 'bi-clipboard2-pulse', [
             ['erg_struktur',        'Strukturelle Eigenschaften / caratteristiche strutturali', 'select', 12],
@@ -56,28 +55,38 @@
             ['erg_dichtheit',       'Dichtheit / tenuta',                                       'select', 12],
             ['erg_innenbeschau',    'Innenbeschau / videoispezione',                            'select', 12],
             ['erg_sicherheit_dach', 'Absturzsicherung Dach / dispositivi anticaduta sul tetto', 'select', 12],
-            ['datum',               'Datum / data',                                             'date', 4],
-            ['erg_bemerkung',       'Bemerkung / note',                                         'textarea', 8],
-        ]],
-        ['6', '6. Anlage / Allegato', 'bi-paperclip', [
-            ['anlage_text', 'Anlage / allegato', 'textarea', 12],
+            ['erg_bemerkung',       'Bemerkung / note',                                         'textarea', 12],
         ]],
     ];
 
-    // Fortschritt: ausgefüllte Auswahlfelder
+    $teil6 = ['6', '6. Anlage / Allegato', 'bi-paperclip', [
+        ['anlage_text', 'Anlage / allegato', 'textarea', 12],
+    ]];
+
+    // Aktiver Kamin
+    $k      = $kamine[$aktiv] ?? [];
+    $kUid   = $k['uid'] ?? 'x';
+    $kPref  = 'kamine.' . $aktiv;
+    $anzahlKamine = count($kamine);
+
+    // Fortschritt über alle Kamine
     $auswahlFelder = array_keys($optionen);
-    $gefuellt = collect($auswahlFelder)->filter(fn ($k) => ($f[$k] ?? '') !== '')->count();
-    $gesamt = count($auswahlFelder);
-    $prozent = $gesamt ? round($gefuellt / $gesamt * 100) : 0;
+    $gesamtFelder = count($auswahlFelder) * max(1, $anzahlKamine);
+    $gefuellt = 0;
+    foreach ($kamine as $km) {
+        foreach ($auswahlFelder as $af) {
+            if (($km[$af] ?? '') !== '') $gefuellt++;
+        }
+    }
+    $prozent = $gesamtFelder ? round($gefuellt / $gesamtFelder * 100) : 0;
 
-    $ergebnis = $f['ergebnis'] ?? '';
-    $ergebnisFarbe = \App\Models\Abnahmeprotokoll::wertFarbe($ergebnis);
-
+    $gesamtFarbe = \App\Models\Abnahmeprotokoll::wertFarbe($gesamt);
     $istSigniert = (bool) $versand?->istSigniert();
 
     $navi = [
-        '1' => 'Ergebnis', '2' => 'Personen', '3-1' => 'Gerät', '3-2' => 'Kamin', '3-3' => 'Material',
-        '3-4' => 'Installateur', '3-5' => 'Konformität', '3-7' => 'Zulassung', '4' => 'Prüfung', '6' => 'Anlage',
+        ['2', '2', 'Personen'], ['kamine', '🔥', 'Kamine'], ['1', '1', 'Ergebnis'],
+        ['3-1', '3.1', 'Gerät'], ['3-2', '3.2', 'Kamin'], ['3-3', '3.3', 'Material'], ['3-4', '3.4', 'Installateur'],
+        ['3-5', '3.5', 'Konformität'], ['3-7', '3.7', 'Zulassung'], ['4', '4', 'Prüfung'], ['6', '6', 'Anlage'],
     ];
 @endphp
 
@@ -105,9 +114,9 @@
                 <a href="{{ route('abnahme.index') }}" class="btn btn-light btn-sm">
                     <i class="bi bi-list-ul"></i><span class="d-none d-sm-inline ms-1">Liste</span>
                 </a>
-                <span class="badge rounded-pill fs-6 bg-{{ $ergebnis ? $ergebnisFarbe : 'light text-dark' }}">
-                    @if(!$ergebnis) offen
-                    @elseif($ergebnisFarbe === 'success') <i class="bi bi-check-circle"></i> geeignet
+                <span class="badge rounded-pill fs-6 bg-{{ $gesamt ? $gesamtFarbe : 'light text-dark' }}" title="Gesamtergebnis aller Kamine">
+                    @if(!$gesamt) offen
+                    @elseif($gesamtFarbe === 'success') <i class="bi bi-check-circle"></i> geeignet
                     @else <i class="bi bi-x-circle"></i> nicht geeignet
                     @endif
                 </span>
@@ -122,32 +131,34 @@
             </div>
         </div>
 
-        <div class="row g-2 mt-2 align-items-end">
-            <div class="col-6 col-md-3">
-                <label class="ab-hero-feld-label">Überprüfung Nr. · Verifica n.</label>
-                <input type="text" class="form-control form-control-sm ab-hero-input" wire:model="f.pruefung_nr">
-            </div>
-            <div class="col-6 col-md-3">
-                <label class="ab-hero-feld-label">Datum · data</label>
-                <input type="date" class="form-control form-control-sm ab-hero-input" wire:model="f.datum">
-            </div>
-            <div class="col-12 col-md-6">
-                <div class="d-flex justify-content-between ab-hero-feld-label">
-                    <span>Ausgefüllt</span><span>{{ $gefuellt }} / {{ $gesamt }}</span>
+        <fieldset @disabled($istSigniert) class="ab-sperre">
+            <div class="row g-2 mt-2 align-items-end">
+                <div class="col-6 col-md-3">
+                    <label class="ab-hero-feld-label">Überprüfung Nr. · Verifica n.</label>
+                    <input type="text" class="form-control form-control-sm ab-hero-input" wire:model="f.pruefung_nr">
                 </div>
-                <div class="progress ab-progress">
-                    <div class="progress-bar bg-{{ $prozent == 100 ? 'success' : 'info' }}" style="width: {{ $prozent }}%"></div>
+                <div class="col-6 col-md-3">
+                    <label class="ab-hero-feld-label">Datum · data</label>
+                    <input type="date" class="form-control form-control-sm ab-hero-input" wire:model="f.datum">
+                </div>
+                <div class="col-12 col-md-6">
+                    <div class="d-flex justify-content-between ab-hero-feld-label">
+                        <span>Ausgefüllt · {{ $anzahlKamine }} {{ $anzahlKamine === 1 ? 'Kamin' : 'Kamine' }}</span><span>{{ $gefuellt }} / {{ $gesamtFelder }}</span>
+                    </div>
+                    <div class="progress ab-progress">
+                        <div class="progress-bar bg-{{ $prozent == 100 ? 'success' : 'info' }}" style="width: {{ $prozent }}%"></div>
+                    </div>
                 </div>
             </div>
-        </div>
+        </fieldset>
     </div>
 
     {{-- ═══ SCHNELLNAVIGATION ═══ --}}
     <nav class="ab-navi mb-3">
-        @foreach($navi as $anker => $text)
+        @foreach($navi as [$anker, $nrLabel, $text])
             <button type="button" class="ab-navi-link"
                     onclick="document.querySelector('[data-abschnitt=&quot;{{ $anker }}&quot;]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })">
-                <span class="ab-navi-nr">{{ str_replace('-', '.', $anker) }}</span> {{ $text }}
+                <span class="ab-navi-nr">{{ $nrLabel }}</span> {{ $text }}
             </button>
         @endforeach
     </nav>
@@ -240,49 +251,9 @@
     @endif
 
     <form wire:submit="speichern">
+
+        {{-- ═══ 2. PERSONEN (einmal pro Protokoll) ═══ --}}
         <fieldset @disabled($istSigniert) class="ab-sperre">
-
-        {{-- ═══ 1. ERGEBNIS ═══ --}}
-        <div class="ab-karte" id="abschnitt-1" data-abschnitt="1">
-            <div class="ab-kopf">
-                <span class="ab-nr">1</span>
-                <i class="bi bi-check2-square ab-icon"></i>
-                <span class="ab-titel">Ergebnis der Abgasanlage</span>
-                <span class="ab-titel-it">Risultato del sistema di evacuazione</span>
-            </div>
-            <div class="ab-body">
-                <div class="row g-3">
-                    <div class="col-12 col-md-7">
-                        <div class="ab-ergebnis">
-                            @foreach($optionen['ergebnis'] as $i => $opt)
-                                @php $farbe = \App\Models\Abnahmeprotokoll::wertFarbe($opt); @endphp
-                                <input type="radio" class="btn-check" id="erg-{{ $i }}" wire:model.live="f.ergebnis" value="{{ $opt }}" autocomplete="off">
-                                <label class="btn btn-outline-{{ $farbe }} ab-ergebnis-btn" for="erg-{{ $i }}">
-                                    <i class="bi {{ $farbe === 'success' ? 'bi-check-circle' : 'bi-x-octagon' }}"></i>
-                                    @php [$de, $it] = explode('/', $opt, 2); @endphp
-                                    <span class="d-block fw-bold">{{ $de }}</span>
-                                    <small class="d-block opacity-75">{{ $it }}</small>
-                                </label>
-                            @endforeach
-                        </div>
-                    </div>
-                    <div class="col-6 col-md-2">
-                        <label class="ab-label">Abgasanlage Nr. <span class="ab-label-it">n. sistema</span></label>
-                        <input type="number" min="1" inputmode="numeric" class="form-control" wire:model="f.abgasanlage_nr">
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <label class="ab-label">von <span class="ab-label-it">di</span></label>
-                        <input type="number" min="1" inputmode="numeric" class="form-control" wire:model="f.abgasanlage_von">
-                    </div>
-                    <div class="col-12">
-                        <label class="ab-label">Bemerkung <span class="ab-label-it">descrizione</span></label>
-                        <textarea class="form-control" rows="2" wire:model="f.ergebnis_bemerkung"></textarea>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        {{-- ═══ 2. PERSONEN ═══ --}}
         <div class="ab-karte" id="abschnitt-2" data-abschnitt="2">
             <div class="ab-kopf">
                 <span class="ab-nr">2</span>
@@ -292,8 +263,6 @@
             </div>
             <div class="ab-body">
                 <div class="row g-3">
-
-                    {{-- 2.1 Kaminkehrer --}}
                     <div class="col-12 col-lg-4">
                         <div class="ab-person">
                             <div class="ab-person-kopf">
@@ -307,8 +276,6 @@
                             <input type="text" class="form-control form-control-sm" wire:model="f.kk_wohnort" placeholder="Wohnort / Residenza">
                         </div>
                     </div>
-
-                    {{-- 2.2 Standort --}}
                     <div class="col-12 col-lg-4">
                         <div class="ab-person">
                             <div class="ab-person-kopf">
@@ -322,8 +289,6 @@
                             <input type="text" class="form-control form-control-sm" wire:model="f.st_wohnort" placeholder="Wohnort / Residenza">
                         </div>
                     </div>
-
-                    {{-- 2.3 Besitzer --}}
                     <div class="col-12 col-lg-4">
                         <div class="ab-person">
                             <div class="ab-person-kopf">
@@ -337,8 +302,6 @@
                             <input type="text" class="form-control form-control-sm" wire:model="f.bes_wohnort" placeholder="Wohnort / Residenza">
                         </div>
                     </div>
-
-                    {{-- Standort-Details --}}
                     <div class="col-12 col-md-4">
                         <label class="ab-label">Bauparzelle <span class="ab-label-it">particella edificiale</span></label>
                         <textarea class="form-control" rows="2" wire:model="f.st_bauparzelle"></textarea>
@@ -354,70 +317,202 @@
                 </div>
             </div>
         </div>
+        </fieldset>
 
-        {{-- ═══ 3.1 – 3.3 ═══ --}}
-        @foreach($teil3a as [$nr, $titel, $icon, $felder])
-            @include('livewire.abnahme._abschnitt', compact('nr', 'titel', 'icon', 'felder', 'optionen', 'f'))
-        @endforeach
-
-        {{-- ═══ 3.4 INSTALLATIONSFIRMA ═══ --}}
-        <div class="ab-karte" id="abschnitt-3-4" data-abschnitt="3-4">
-            <div class="ab-kopf">
-                <span class="ab-nr">3.4</span>
-                <i class="bi bi-tools ab-icon"></i>
-                <span class="ab-titel">Installationsfirma</span>
-                <span class="ab-titel-it">Installatore del camino</span>
+        {{-- ═══ KAMINE: Auswahl + Verwaltung ═══ --}}
+        <div class="ab-kamine mb-3" data-abschnitt="kamine">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <i class="bi bi-fire text-danger"></i>
+                <span class="fw-bold">Kamine / Abgasanlagen</span>
+                <span class="badge bg-secondary">{{ $anzahlKamine }}</span>
+                <small class="text-muted d-none d-md-inline">· Abschnitte 1, 3 und 4 gelten pro Kamin</small>
             </div>
-            <div class="ab-body">
-                @if($installateurId && $f['inst_name'])
-                    <div class="ab-gewaehlt">
-                        <i class="bi bi-building-check fs-4 text-success"></i>
-                        <div class="flex-grow-1 min-width-0">
-                            <input type="text" class="form-control form-control-sm fw-semibold" wire:model="f.inst_name">
-                            <small class="text-muted"><i class="bi bi-link-45deg"></i> mit Adresse verknüpft</small>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" wire:click="installateurEntfernen" title="Andere Firma wählen">
-                            <i class="bi bi-arrow-left-right"></i><span class="d-none d-sm-inline ms-1">Ändern</span>
-                        </button>
-                    </div>
-                @else
-                    <div class="row g-3">
-                        <div class="col-12 col-md-6 position-relative">
-                            <label class="ab-label">In Adressen suchen <span class="ab-label-it">cerca negli indirizzi</span></label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
-                                <input type="text" class="form-control"
-                                       wire:model.live.debounce.300ms="sucheInst"
-                                       placeholder="Firmenname, mind. 2 Zeichen…" autocomplete="off">
-                            </div>
-                            @if($instTreffer->isNotEmpty())
-                                <div class="list-group position-absolute w-100 shadow ab-dropdown">
-                                    @foreach($instTreffer as $a)
-                                        <button type="button" class="list-group-item list-group-item-action py-2"
-                                                wire:click="waehleInstallateur({{ $a->id }})" wire:key="inst-{{ $a->id }}">
-                                            <div class="fw-semibold">{{ $a->name }}</div>
-                                            <small class="text-muted">{{ trim($a->strasse . ' ' . $a->hausnummer) }}, {{ trim($a->plz . ' ' . $a->wohnort) }}</small>
-                                        </button>
-                                    @endforeach
-                                </div>
-                            @elseif(mb_strlen(trim($sucheInst)) >= 2)
-                                <small class="text-muted">Keine Treffer – Name rechts frei eintragen.</small>
-                            @endif
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="ab-label">oder frei eintragen <span class="ab-label-it">nome</span></label>
-                            <input type="text" class="form-control" wire:model="f.inst_name">
-                        </div>
-                    </div>
-                @endif
+
+            <div class="ab-kamin-tabs">
+                @foreach($kamine as $i => $km)
+                    @php
+                        $kmFarbe = \App\Models\Abnahmeprotokoll::wertFarbe($km['ergebnis'] ?? '');
+                        $kmIcon = ($km['ergebnis'] ?? '') === '' ? 'bi-circle' : ($kmFarbe === 'success' ? 'bi-check-circle-fill' : 'bi-x-circle-fill');
+                    @endphp
+                    <button type="button" wire:key="tab-{{ $km['uid'] }}"
+                            class="ab-kamin-tab {{ $i === $aktiv ? 'aktiv' : '' }}"
+                            wire:click="kaminWaehlen({{ $i }})">
+                        <i class="bi {{ $kmIcon }} text-{{ ($km['ergebnis'] ?? '') === '' ? 'muted' : $kmFarbe }}"></i>
+                        <span class="fw-semibold">Kamin {{ $i + 1 }}</span>
+                        @if(!empty($km['bezeichnung']))
+                            <span class="ab-kamin-tab-bez">{{ \Illuminate\Support\Str::limit($km['bezeichnung'], 18) }}</span>
+                        @endif
+                    </button>
+                @endforeach
+                <button type="button" class="ab-kamin-tab ab-kamin-neu" wire:click="kaminHinzufuegen" @disabled($istSigniert)>
+                    <i class="bi bi-plus-lg"></i> Kamin
+                </button>
+            </div>
+
+            {{-- Werkzeugleiste für den aktiven Kamin --}}
+            <div class="ab-kamin-werkzeug">
+                <div class="flex-grow-1 min-width-0">
+                    <label class="ab-label mb-1">Bezeichnung Kamin {{ $aktiv + 1 }} <span class="ab-label-it">denominazione</span></label>
+                    <input type="text" class="form-control form-control-sm" wire:model.blur="kamine.{{ $aktiv }}.bezeichnung"
+                           placeholder="z. B. Heizraum Keller, Küche, Ofen Wohnzimmer…" @disabled($istSigniert)>
+                </div>
+                <div class="d-flex gap-1 align-self-end flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" title="Nach links"
+                            wire:click="kaminVerschieben({{ $aktiv }}, -1)" @disabled($istSigniert || $aktiv === 0)>
+                        <i class="bi bi-arrow-left"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" title="Nach rechts"
+                            wire:click="kaminVerschieben({{ $aktiv }}, 1)" @disabled($istSigniert || $aktiv === $anzahlKamine - 1)>
+                        <i class="bi bi-arrow-right"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary" wire:click="kaminDuplizieren" @disabled($istSigniert)
+                            title="Diesen Kamin als Vorlage für einen neuen Kamin verwenden">
+                        <i class="bi bi-copy"></i><span class="d-none d-sm-inline ms-1">Duplizieren</span>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" @disabled($istSigniert || $anzahlKamine <= 1)
+                            wire:click="kaminEntfernen({{ $aktiv }})"
+                            wire:confirm="Kamin {{ $aktiv + 1 }} wirklich entfernen? (Wird beim Speichern gelöscht)">
+                        <i class="bi bi-trash"></i><span class="d-none d-sm-inline ms-1">Entfernen</span>
+                    </button>
+                </div>
             </div>
         </div>
 
-        {{-- ═══ 3.5 – 6 ═══ --}}
-        @foreach($teil3b as [$nr, $titel, $icon, $felder])
-            @include('livewire.abnahme._abschnitt', compact('nr', 'titel', 'icon', 'felder', 'optionen', 'f'))
-        @endforeach
+        {{-- ═══ ABSCHNITTE DES AKTIVEN KAMINS ═══ --}}
+        <fieldset @disabled($istSigniert) class="ab-sperre">
+        <div wire:key="kamin-{{ $kUid }}" class="ab-kamin-bereich">
 
+            <div class="ab-kamin-hinweis">
+                <i class="bi bi-fire"></i> Kamin {{ $aktiv + 1 }} von {{ $anzahlKamine }}
+                @if(!empty($k['bezeichnung'])) – <strong>{{ $k['bezeichnung'] }}</strong>@endif
+            </div>
+
+            {{-- 1. ERGEBNIS --}}
+            <div class="ab-karte" id="abschnitt-1" data-abschnitt="1">
+                <div class="ab-kopf">
+                    <span class="ab-nr">1</span>
+                    <i class="bi bi-check2-square ab-icon"></i>
+                    <span class="ab-titel">Ergebnis der Abgasanlage</span>
+                    <span class="ab-titel-it">Risultato del sistema di evacuazione</span>
+                </div>
+                <div class="ab-body">
+                    <div class="row g-3">
+                        <div class="col-12 col-md-7">
+                            <div class="ab-ergebnis">
+                                @foreach($optionen['ergebnis'] as $i => $opt)
+                                    @php
+                                        $farbe = \App\Models\Abnahmeprotokoll::wertFarbe($opt);
+                                        [$de, $it] = explode('/', $opt, 2);
+                                    @endphp
+                                    <input type="radio" class="btn-check" id="erg-{{ $kUid }}-{{ $i }}"
+                                           wire:model.live="{{ $kPref }}.ergebnis" value="{{ $opt }}" autocomplete="off">
+                                    <label class="btn btn-outline-{{ $farbe }} ab-ergebnis-btn" for="erg-{{ $kUid }}-{{ $i }}">
+                                        <i class="bi {{ $farbe === 'success' ? 'bi-check-circle' : 'bi-x-octagon' }}"></i>
+                                        <span class="d-block fw-bold">{{ $de }}</span>
+                                        <small class="d-block opacity-75">{{ $it }}</small>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-5">
+                            <label class="ab-label">Bemerkung <span class="ab-label-it">descrizione</span></label>
+                            <textarea class="form-control" rows="3" wire:model="{{ $kPref }}.ergebnis_bemerkung"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- 3.1 – 3.3 --}}
+            @foreach($teil3a as [$nr, $titel, $icon, $felder])
+                @include('livewire.abnahme._abschnitt', [
+                    'nr' => $nr, 'titel' => $titel, 'icon' => $icon, 'felder' => $felder,
+                    'optionen' => $optionen, 'prefix' => $kPref, 'werte' => $k, 'uid' => $kUid,
+                ])
+            @endforeach
+
+            {{-- 3.4 INSTALLATIONSFIRMA --}}
+            <div class="ab-karte" id="abschnitt-3-4" data-abschnitt="3-4">
+                <div class="ab-kopf">
+                    <span class="ab-nr">3.4</span>
+                    <i class="bi bi-tools ab-icon"></i>
+                    <span class="ab-titel">Installationsfirma</span>
+                    <span class="ab-titel-it">Installatore del camino</span>
+                </div>
+                <div class="ab-body">
+                    @if(!empty($k['installateur_id']) && !empty($k['inst_name']))
+                        <div class="ab-gewaehlt">
+                            <i class="bi bi-building-check fs-4 text-success"></i>
+                            <div class="flex-grow-1 min-width-0">
+                                <input type="text" class="form-control form-control-sm fw-semibold" wire:model="{{ $kPref }}.inst_name">
+                                <small class="text-muted"><i class="bi bi-link-45deg"></i> mit Adresse verknüpft</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" wire:click="installateurEntfernen" title="Andere Firma wählen">
+                                <i class="bi bi-arrow-left-right"></i><span class="d-none d-sm-inline ms-1">Ändern</span>
+                            </button>
+                        </div>
+                    @else
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6 position-relative">
+                                <label class="ab-label">In Adressen suchen <span class="ab-label-it">cerca negli indirizzi</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                                    <input type="text" class="form-control"
+                                           wire:model.live.debounce.300ms="sucheInst"
+                                           placeholder="Firmenname, mind. 2 Zeichen…" autocomplete="off">
+                                </div>
+                                @if($instTreffer->isNotEmpty())
+                                    <div class="list-group position-absolute w-100 shadow ab-dropdown">
+                                        @foreach($instTreffer as $a)
+                                            <button type="button" class="list-group-item list-group-item-action py-2"
+                                                    wire:click="waehleInstallateur({{ $a->id }})" wire:key="inst-{{ $a->id }}">
+                                                <div class="fw-semibold">{{ $a->name }}</div>
+                                                <small class="text-muted">{{ trim($a->strasse . ' ' . $a->hausnummer) }}, {{ trim($a->plz . ' ' . $a->wohnort) }}</small>
+                                            </button>
+                                        @endforeach
+                                    </div>
+                                @elseif(mb_strlen(trim($sucheInst)) >= 2)
+                                    <small class="text-muted">Keine Treffer – Name rechts frei eintragen.</small>
+                                @endif
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="ab-label">oder frei eintragen <span class="ab-label-it">nome</span></label>
+                                <input type="text" class="form-control" wire:model="{{ $kPref }}.inst_name">
+                            </div>
+                        </div>
+                    @endif
+                </div>
+            </div>
+
+            {{-- 3.5 – 4 --}}
+            @foreach($teil3b as [$nr, $titel, $icon, $felder])
+                @include('livewire.abnahme._abschnitt', [
+                    'nr' => $nr, 'titel' => $titel, 'icon' => $icon, 'felder' => $felder,
+                    'optionen' => $optionen, 'prefix' => $kPref, 'werte' => $k, 'uid' => $kUid,
+                ])
+            @endforeach
+
+            {{-- Weiter zum nächsten Kamin --}}
+            @if($anzahlKamine > 1)
+                <div class="d-flex justify-content-between mb-3">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" wire:click="kaminWaehlen({{ $aktiv - 1 }})"
+                            onclick="document.querySelector('[data-abschnitt=&quot;kamine&quot;]')?.scrollIntoView({ behavior: 'smooth' })"
+                            @disabled($aktiv === 0)>
+                        <i class="bi bi-chevron-left"></i> Kamin {{ $aktiv }}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" wire:click="kaminWaehlen({{ $aktiv + 1 }})"
+                            onclick="document.querySelector('[data-abschnitt=&quot;kamine&quot;]')?.scrollIntoView({ behavior: 'smooth' })"
+                            @disabled($aktiv >= $anzahlKamine - 1)>
+                        Kamin {{ $aktiv + 2 }} <i class="bi bi-chevron-right"></i>
+                    </button>
+                </div>
+            @endif
+        </div>
+
+        {{-- 6. ANLAGE (einmal pro Protokoll) --}}
+        @include('livewire.abnahme._abschnitt', [
+            'nr' => $teil6[0], 'titel' => $teil6[1], 'icon' => $teil6[2], 'felder' => $teil6[3],
+            'optionen' => $optionen, 'prefix' => 'f', 'werte' => $f, 'uid' => 'dok',
+        ])
         </fieldset>
 
         {{-- ═══ AKTIONSLEISTE ═══ --}}
@@ -425,7 +520,7 @@
             <div class="d-flex flex-wrap gap-2 align-items-center">
                 @if($protokollId)
                     <button type="button" class="btn btn-outline-danger" @disabled($istSigniert)
-                            wire:click="loeschen" wire:confirm="Abnahmeprotokoll wirklich löschen?">
+                            wire:click="loeschen" wire:confirm="Ganzes Abnahmeprotokoll (alle Kamine) wirklich löschen?">
                         <i class="bi bi-trash"></i><span class="d-none d-md-inline ms-1">Löschen</span>
                     </button>
                 @endif
@@ -437,10 +532,6 @@
                         </span>
                     @endif
                     @if($protokollId)
-                        <button type="button" class="btn btn-outline-secondary"
-                                wire:click="kopieren" wire:confirm="Kopie für die nächste Abgasanlage anlegen? (Vorher speichern!)">
-                            <i class="bi bi-copy"></i><span class="d-none d-md-inline ms-1">Kopieren</span>
-                        </button>
                         <button type="button" class="btn btn-outline-success" wire:click="emailOeffnen" wire:loading.attr="disabled" wire:target="emailOeffnen">
                             <span wire:loading.remove wire:target="emailOeffnen"><i class="bi bi-envelope"></i></span>
                             <span wire:loading wire:target="emailOeffnen" class="spinner-border spinner-border-sm"></span>
@@ -671,6 +762,24 @@
         .ab-empfaenger-zeile:hover { background: #f8f9fb; }
         .ab-empfaenger-zeile .form-check-input { width: 2.4em; height: 1.3em; cursor: pointer; }
         .ab-anhang { display: flex; align-items: center; gap: .75rem; background: #f8f9fb; border: 1px dashed #ced4da; border-radius: .6rem; padding: .6rem .8rem; }
+
+        /* Kamine */
+        .ab-kamine { background: #fff; border-radius: .75rem; padding: .8rem 1rem; box-shadow: 0 1px 4px rgba(0,0,0,.08); border: 1px solid #e9ecef; scroll-margin-top: 70px; }
+        .ab-kamin-tabs { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: .5rem; scrollbar-width: thin; }
+        .ab-kamin-tab {
+            display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap;
+            border: 2px solid #e1e6ec; background: #f8f9fb; color: #3a4654;
+            border-radius: .6rem; padding: .45rem .8rem; font-size: .85rem; cursor: pointer; transition: all .15s;
+        }
+        .ab-kamin-tab:hover { border-color: #b9c6d6; }
+        .ab-kamin-tab.aktiv { border-color: var(--ab-blau); background: var(--ab-blau); color: #fff; box-shadow: 0 3px 10px rgba(31,59,99,.25); }
+        .ab-kamin-tab.aktiv i { color: #fff !important; }
+        .ab-kamin-tab-bez { font-size: .75rem; opacity: .8; }
+        .ab-kamin-neu { border-style: dashed; background: #fff; color: var(--ab-blau); }
+        .ab-kamin-neu:hover { background: var(--ab-blau-hell); }
+        .ab-kamin-werkzeug { display: flex; gap: .75rem; align-items: flex-end; flex-wrap: wrap; border-top: 1px solid #edf0f3; padding-top: .6rem; }
+        .ab-kamin-bereich { border-left: 4px solid var(--ab-blau); padding-left: .6rem; margin-left: -.2rem; }
+        .ab-kamin-hinweis { font-size: .8rem; color: var(--ab-blau); font-weight: 600; margin-bottom: .5rem; text-transform: uppercase; letter-spacing: .4px; }
 
         /* Mobile */
         @media (max-width: 767.98px) {

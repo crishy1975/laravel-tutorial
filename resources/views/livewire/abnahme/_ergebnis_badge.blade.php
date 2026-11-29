@@ -1,5 +1,7 @@
 {{-- Pfad: resources/views/livewire/abnahme/_ergebnis_badge.blade.php --}}
-@if(!$p->ergebnis)
+{{-- Erwartet: $p (Abnahmeprotokoll, idealerweise mit geladenen kamine) --}}
+@php $erg = $p->gesamtErgebnis(); @endphp
+@if(!$erg)
     <span class="badge bg-secondary">offen</span>
 @elseif($p->istGeeignet())
     <span class="badge bg-success"><i class="bi bi-check-lg"></i> geeignet</span>

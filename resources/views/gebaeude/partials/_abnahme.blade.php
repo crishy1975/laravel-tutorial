@@ -6,7 +6,7 @@
         <i class="bi bi-info-circle"></i> Abnahmeprotokolle können erst nach dem Anlegen des Gebäudes erstellt werden.
     </div>
 @else
-    @php $abnahmen = $gebaeude->abnahmeprotokolle; @endphp
+    @php $abnahmen = $gebaeude->abnahmeprotokolle()->with('kamine')->get(); @endphp
 
     <div class="d-flex justify-content-between align-items-center mb-2">
         <h6 class="mb-0">
@@ -28,9 +28,16 @@
                         <a href="{{ route('abnahme.edit', $p->id) }}" class="text-decoration-none text-dark flex-grow-1" style="min-width:0">
                             <strong>{{ $p->datum?->format('d.m.Y') ?? '-' }}</strong>
                             <span class="text-muted">· Nr. {{ $p->pruefung_nr ?? '-' }}</span>
-                            <span class="text-muted">· Anlage {{ $p->abgasanlage_nr }}/{{ $p->abgasanlage_von }}</span>
-                            @if($p->kamin_typ)
-                                <div class="small text-muted text-truncate">{{ $p->kamin_typ }}{{ $p->brennstoff ? ' · ' . $p->brennstoff : '' }}</div>
+                            <span class="text-muted">· {{ $p->kamine->count() }} {{ $p->kamine->count() === 1 ? 'Kamin' : 'Kamine' }}</span>
+                            @if($p->kamine->isNotEmpty())
+                                <div class="small text-muted text-truncate">
+                                    @foreach($p->kamine as $i => $k)
+                                        <span class="me-2">
+                                            <i class="bi {{ $k->ergebnis ? ($k->istGeeignet() ? 'bi-check-circle-fill text-success' : 'bi-x-circle-fill text-danger') : 'bi-circle' }}"></i>
+                                            {{ $i + 1 }}{{ $k->bezeichnung ? ' ' . $k->bezeichnung : '' }}{{ $k->kamin_typ ? ' · ' . explode('/', $k->kamin_typ)[0] : '' }}
+                                        </span>
+                                    @endforeach
+                                </div>
                             @endif
                         </a>
                         <div class="d-flex align-items-center gap-2 flex-shrink-0">
