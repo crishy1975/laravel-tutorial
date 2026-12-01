@@ -77,15 +77,9 @@
     .mitte  { text-align: center; }
 
     /* Korrektur-Felder */
-    .korr {
-        margin-top: 1.5mm; height: 5mm;
-        border-bottom: .7pt dotted #666;
-        font-size: 6pt; color: #999; line-height: 5mm;
-    }
-    .korr-box {
-        margin: 1.5mm auto 0; width: 12mm; height: 6mm;
-        border: .7pt solid #666; border-radius: 1mm; background: #fff;
-    }
+    /* Freier Platz für handschriftliche Korrekturen */
+    .korr { height: 6.5mm; }
+    .datum { white-space: nowrap; }
     .bemerkung { white-space: pre-line; font-size: 7.5pt; }
 
     /* Status */
@@ -128,7 +122,7 @@
     </div>
 
     <div class="hinweis">
-        Korrekturen bitte in die gepunkteten Linien (Name, Handy) bzw. in das Kästchen (Intern) eintragen.
+        Unter Name, Intern und Kontakt ist Platz für Korrekturen.
     </div>
 
     @if($gebaeude->isEmpty())
@@ -143,7 +137,7 @@
             <col style="width: 16mm">   {{-- Intern --}}
             <col style="width: 42mm">   {{-- Kontakt --}}
             <col>                       {{-- Bemerkung --}}
-            <col style="width: 18mm">   {{-- Letzte --}}
+            <col style="width: 23mm">   {{-- Letzte --}}
             <col style="width: 22mm">   {{-- Status --}}
         </colgroup>
         <thead>
@@ -179,7 +173,7 @@
                     <td class="fett">{{ $g->codex ?: '–' }}</td>
                     <td>
                         <div class="fett">{{ $g->gebaeude_name ?: '(kein Name)' }}</div>
-                        <div class="korr">neu:</div>
+                        <div class="korr"></div>
                     </td>
                     <td>
                         <div>{{ trim($g->strasse . ' ' . $g->hausnummer) ?: '–' }}</div>
@@ -189,7 +183,7 @@
                     </td>
                     <td class="mitte">
                         <div class="fett">{{ $g->intern ?: '–' }}</div>
-                        <div class="korr-box"></div>
+                        <div class="korr"></div>
                     </td>
                     <td>
                         @if($g->handy)
@@ -201,10 +195,10 @@
                         @if(!$g->handy && !$g->telefon)
                             <div class="leer">keine Nummer</div>
                         @endif
-                        <div class="korr">Handy neu:</div>
+                        <div class="korr"></div>
                     </td>
                     <td class="bemerkung">{{ $g->bemerkung }}</td>
-                    <td>{{ $g->letzte_reinigung_datum?->format('d.m.Y') ?? '–' }}</td>
+                    <td class="datum">{{ $g->letzte_reinigung_datum?->format('d.m.Y') ?? '–' }}</td>
                     <td><span class="st {{ $stKlasse }}">{{ $stText }}</span></td>
                 </tr>
             @endforeach
