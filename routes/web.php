@@ -356,6 +356,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::get('/meldungen/{meldung}', [GemeindeMeldungController::class, 'show'])->whereNumber('meldung')->name('meldungen.show');
 
         Route::get('/export', [ReinigungsplanungController::class, 'export'])->name('export');
+        Route::get('/drucken', [ReinigungsplanungController::class, 'drucken'])->name('drucken');   // ⭐ NEU: Druckliste
 
         // Monate + Bemerkung schnell bearbeiten
         Route::patch('/{gebaeude}/monate', function ($gebaeude) {
