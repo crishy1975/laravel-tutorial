@@ -351,6 +351,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
         // Nicht erreicht / Meldungen an Gemeinden
         Route::post('/nicht-erreicht', [ReinigungsplanungController::class, 'setNichtErreicht'])->name('nichtErreicht');
+        Route::post('/rechnung-ausblenden', [ReinigungsplanungController::class, 'setRechnungAusblenden'])->name('rechnungAusblenden');   // ⭐ NEU
         Route::get('/meldungen', [GemeindeMeldungController::class, 'index'])->name('meldungen');
         Route::post('/meldungen/senden', [GemeindeMeldungController::class, 'senden'])->name('meldungen.senden');
         Route::get('/meldungen/{meldung}', [GemeindeMeldungController::class, 'show'])->whereNumber('meldung')->name('meldungen.show');

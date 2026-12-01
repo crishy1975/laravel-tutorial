@@ -11,6 +11,8 @@
 // ⭐ NEU: Filterlogik zentral in buildQuery() – genutzt von
 //         index(), export(), drucken() und ids() ("alle Seiten auswählen")
 // ⭐ NEU: Filter "rechnung" = fehlt_aktuell (Rechnung Vorjahre, keine im akt. Jahr)
+//         bzw. "ausgeblendet" (Flag rechnung_suche_ausblenden)
+// ⭐ NEU: setRechnungAusblenden() – Flag einzeln/mehrfach setzen
 // ⭐ NEU: drucken() – Druckliste mit aktuellem Filter + Sortierung,
 //         mit Platz für Korrekturen (Name, Intern, Handy)
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -172,6 +174,44 @@ class ReinigungsplanungController extends Controller
                     : 'Markierung „nicht erreicht“ entfernt.';
             }
             $this->protokoll($g, $text);
+        }
+
+        return response()->json(['ok' => true, 'anzahl' => $betroffen->count()]);
+    }
+
+    /**
+     * ⭐ NEU: Gebäude aus der Rechnungs-Suche ausblenden / wieder anzeigen
+     *
+     * JSON: { "ids": [1,2,3], "aktiv": 1|0 }
+     *
+     * Route: POST /reinigungsplanung/rechnung-ausblenden
+     */
+    public function setRechnungAusblenden(Request $request)
+    {
+        $data = $request->validate([
+            'ids'   => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+            'aktiv' => ['required', 'boolean'],
+        ]);
+
+        $aktiv = (bool) $data['aktiv'];
+
+        // Nur Gebäude, bei denen sich wirklich etwas ändert (→ Protokoll)
+        $betroffen = Gebaeude::whereIn('id', $data['ids'])
+            ->where(function ($q) use ($aktiv) {
+                $aktiv
+                    ? $q->where('rechnung_suche_ausblenden', false)->orWhereNull('rechnung_suche_ausblenden')
+                    : $q->where('rechnung_suche_ausblenden', true);
+            })
+            ->get();
+
+        Gebaeude::whereIn('id', $betroffen->pluck('id'))
+            ->update(['rechnung_suche_ausblenden' => $aktiv]);
+
+        foreach ($betroffen as $g) {
+            $this->protokoll($g, $aktiv
+                ? 'Aus der Rechnungs-Suche (Vorjahre ja, aktuelles Jahr nein) ausgeblendet.'
+                : 'Wieder in der Rechnungs-Suche angezeigt.');
         }
 
         return response()->json(['ok' => true, 'anzahl' => $betroffen->count()]);
@@ -550,6 +590,8 @@ class ReinigungsplanungController extends Controller
         if (($f['rechnung'] ?? '') === 'fehlt_aktuell') {
             $j = now()->year;
             $teile[] = 'Rechnung ' . ($j - 2) . '/' . ($j - 1) . ', keine ' . $j;
+        } elseif (($f['rechnung'] ?? '') === 'ausgeblendet') {
+            $teile[] = 'Aus Rechnungs-Suche ausgeblendet';
         }
 
         return $teile;
@@ -663,6 +705,8 @@ class ReinigungsplanungController extends Controller
         // ⭐ NEU: Rechnung in den 2 Vorjahren, aber (noch) keine im aktuellen Jahr
         if ($rechnung === 'fehlt_aktuell') {
             $this->rechnungFehltAktuell($query);
+        } elseif ($rechnung === 'ausgeblendet') {
+            $query->where('rechnung_suche_ausblenden', true);
         }
 
         // Status
@@ -681,6 +725,10 @@ class ReinigungsplanungController extends Controller
     protected function rechnungFehltAktuell($query): void
     {
         $jahr = now()->year;
+
+        // ⭐ Manuell ausgeblendete Gebäude nicht anzeigen
+        $query->where(fn ($q) => $q->where('rechnung_suche_ausblenden', false)
+                                   ->orWhereNull('rechnung_suche_ausblenden'));
 
         $gueltig = function ($q) {
             $q->where(fn ($x) => $x->whereNull('typ_rechnung')->orWhere('typ_rechnung', '!=', 'gutschrift'))

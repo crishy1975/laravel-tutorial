@@ -4,6 +4,7 @@
      ⭐ NEU: Button "Drucken" → Druckliste (route reinigungsplanung.drucken)
      ⭐ NEU: Tour-/Monat-Kombo in der Bulk-Leiste bleibt nach Neuladen erhalten
      ⭐ NEU: Filter "Rechnung" (Vorjahre ja, aktuelles Jahr nein)
+     ⭐ NEU: Flag "aus Rechnungs-Suche ausblenden" (einzeln + Bulk)
      ⭐ NEU: F2 = aktuellen Monat bei ausgewählten Gebäuden setzen (Hinweis in der Bulk-Leiste)
      ═══════════════════════════════════════════════════════════════ --}}
 @extends('layouts.app')
@@ -364,6 +365,9 @@
                                 <option value="fehlt_aktuell" @selected($filterRechnung == 'fehlt_aktuell')>
                                     {{ $rjahr - 2 }}/{{ $rjahr - 1 }} ja, {{ $rjahr }} nein
                                 </option>
+                                <option value="ausgeblendet" @selected($filterRechnung == 'ausgeblendet')>
+                                    Aus Suche ausgeblendet
+                                </option>
                             </select>
                         </div>
                         <div class="col-6 col-md-auto d-flex align-items-end gap-1">
@@ -484,6 +488,21 @@
 
                     <div class="vr d-none d-sm-block"></div>
 
+                    {{-- ⭐ Aus Rechnungs-Suche ausblenden (nur bei aktivem Rechnungs-Filter) --}}
+                    @if($filterRechnung)
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="bulkRechnungAusblenden(true)" title="Aus Rechnungs-Suche ausblenden">
+                                <i class="bi bi-eye-slash"></i>
+                                <span class="d-none d-sm-inline">Ausblenden</span>
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="bulkRechnungAusblenden(false)" title="Wieder in Rechnungs-Suche anzeigen">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
+
+                        <div class="vr d-none d-sm-block"></div>
+                    @endif
+
                     {{-- Löschen --}}
                     <button type="button" class="btn btn-outline-danger btn-sm" onclick="bulkAction('delete')">
                         <i class="bi bi-trash"></i>
@@ -548,7 +567,7 @@
                                         {{ $g->codex ?: '-' }}
                                     </a>
                                 </td>
-                                <td>{{ $g->gebaeude_name ?: '(kein Name)' }}</td>
+                                <td>{{ $g->gebaeude_name ?: '(kein Name)' }}@if($g->rechnung_suche_ausblenden)<i class="bi bi-eye-slash text-muted ms-1" title="Aus Rechnungs-Suche ausgeblendet"></i>@endif</td>
                                 <td>
                                     <div class="adr-strasse">{{ trim($g->strasse . ' ' . $g->hausnummer) }}</div>
                                     @if($g->wohnort || $g->plz)
@@ -676,6 +695,16 @@
                                                     </button>
                                                 </li>
                                                 @endunless
+                                                <li>
+                                                    <button type="button" class="dropdown-item btn-rechnung-ausblenden"
+                                                            data-id="{{ $g->id }}" data-aktiv="{{ $g->rechnung_suche_ausblenden ? 1 : 0 }}">
+                                                        @if($g->rechnung_suche_ausblenden)
+                                                            <i class="bi bi-eye text-muted"></i> In Rechnungs-Suche wieder anzeigen
+                                                        @else
+                                                            <i class="bi bi-eye-slash text-secondary"></i> Aus Rechnungs-Suche ausblenden
+                                                        @endif
+                                                    </button>
+                                                </li>
                                                 <li><hr class="dropdown-divider"></li>
                                                 <li>
                                                     <button type="button" class="dropdown-item text-danger btn-loeschen"
@@ -713,7 +742,7 @@
                             <div class="flex-grow-1 min-width-0">
                                 <a href="{{ route('gebaeude.edit', $g->id) }}" class="text-decoration-none">
                                     <span class="fw-bold text-primary">{{ $g->codex ?: '-' }}</span>
-                                    <span class="text-dark">{{ Str::limit($g->gebaeude_name ?: '', 20) }}</span>
+                                    <span class="text-dark">{{ Str::limit($g->gebaeude_name ?: '', 20) }}</span>@if($g->rechnung_suche_ausblenden)<i class="bi bi-eye-slash text-muted ms-1" title="Aus Rechnungs-Suche ausgeblendet"></i>@endif
                                 </a>
                             </div>
                             <div class="flex-shrink-0 ms-2">
@@ -833,6 +862,16 @@
                                         </button>
                                     </li>
                                     @endunless
+                                                <li>
+                                                    <button type="button" class="dropdown-item btn-rechnung-ausblenden"
+                                                            data-id="{{ $g->id }}" data-aktiv="{{ $g->rechnung_suche_ausblenden ? 1 : 0 }}">
+                                                        @if($g->rechnung_suche_ausblenden)
+                                                            <i class="bi bi-eye text-muted"></i> In Rechnungs-Suche wieder anzeigen
+                                                        @else
+                                                            <i class="bi bi-eye-slash text-secondary"></i> Aus Rechnungs-Suche ausblenden
+                                                        @endif
+                                                    </button>
+                                                </li>
                                     <li><hr class="dropdown-divider"></li>
                                     <li>
                                         <button type="button" class="dropdown-item text-danger btn-loeschen"
@@ -1403,6 +1442,41 @@ document.querySelectorAll('.btn-nicht-erreicht-toggle').forEach(btn => {
 });
 
 // Bulk-Leiste
+// ========== ⭐ Aus Rechnungs-Suche ausblenden ==========
+function setRechnungAusblenden(ids, aktiv) {
+    return fetch('{{ route("reinigungsplanung.rechnungAusblenden") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': CSRF_TOKEN,
+            'Accept': 'application/json'
+        },
+        body: JSON.stringify({ ids: ids, aktiv: aktiv ? 1 : 0 }),
+        credentials: 'same-origin'
+    }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+}
+
+document.querySelectorAll('.btn-rechnung-ausblenden').forEach(btn => {
+    btn.addEventListener('click', function() {
+        const aktiv = this.dataset.aktiv !== '1';
+        setRechnungAusblenden([this.dataset.id], aktiv)
+            .then(() => window.location.reload())
+            .catch(err => alert('Fehler: ' + err.message));
+    });
+});
+
+function bulkRechnungAusblenden(aktiv) {
+    var ids = getSelectedIds();
+    if (ids.length === 0) return;
+    var frage = aktiv
+        ? ids.length + ' Gebäude aus der Rechnungs-Suche ausblenden?'
+        : ids.length + ' Gebäude wieder in der Rechnungs-Suche anzeigen?';
+    if (!confirm(frage)) return;
+    setRechnungAusblenden(ids, aktiv)
+        .then(() => window.location.reload())
+        .catch(err => alert('Fehler: ' + err.message));
+}
+
 function bulkNichtErreicht(aktiv) {
     var ids = getSelectedIds();
     if (ids.length === 0) return;
