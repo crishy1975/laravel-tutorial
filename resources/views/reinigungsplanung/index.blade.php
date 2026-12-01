@@ -2,6 +2,7 @@
      ZIEL: resources/views/reinigungsplanung/index.blade.php
      Reinigungsplanung – Übersicht (Status, Intern, Monate, Nicht erreicht)
      ⭐ NEU: Button "Drucken" → Druckliste (route reinigungsplanung.drucken)
+     ⭐ NEU: Tour-/Monat-Kombo in der Bulk-Leiste bleibt nach Neuladen erhalten
      ═══════════════════════════════════════════════════════════════ --}}
 @extends('layouts.app')
 
@@ -1592,6 +1593,7 @@ document.getElementById('bulkTourSelect')?.addEventListener('change', function()
             select.insertBefore(opt, select.querySelector('option[value="__neu__"]'));
         }
         select.value = data.id;
+        bulkAuswahlSpeichern();   // ⭐ neue Tour merken
         if (data.vorhanden) {
             alert('Tour "' + data.name + '" gibt es bereits – sie wurde ausgewählt.');
         }
@@ -1601,6 +1603,38 @@ document.getElementById('bulkTourSelect')?.addEventListener('change', function()
         select.value = '';
     });
 });
+
+// ⭐ Auswahl in den Kombos (Tour / Monat) nach dem Neuladen beibehalten
+const BULK_AUSWAHL_KEY = 'reinigung_bulk_auswahl';
+
+function bulkAuswahlSpeichern() {
+    try {
+        var t = document.getElementById('bulkTourSelect');
+        var m = document.getElementById('bulkMonatSelect');
+        localStorage.setItem(BULK_AUSWAHL_KEY, JSON.stringify({
+            tour:  (t && t.value !== '__neu__') ? t.value : '',
+            monat: m ? m.value : ''
+        }));
+    } catch (e) {}
+}
+
+(function bulkAuswahlWiederherstellen() {
+    var s = {};
+    try { s = JSON.parse(localStorage.getItem(BULK_AUSWAHL_KEY) || '{}') || {}; } catch (e) {}
+
+    [['bulkTourSelect', s.tour], ['bulkMonatSelect', s.monat]].forEach(function (paar) {
+        var sel = document.getElementById(paar[0]);
+        var wert = paar[1];
+        if (!sel || !wert) return;
+        // nur setzen, wenn es die Option (noch) gibt – z.B. Tour gelöscht
+        if (Array.from(sel.options).some(function (o) { return o.value === String(wert); })) {
+            sel.value = wert;
+        }
+    });
+
+    document.getElementById('bulkTourSelect')?.addEventListener('change', bulkAuswahlSpeichern);
+    document.getElementById('bulkMonatSelect')?.addEventListener('change', bulkAuswahlSpeichern);
+})();
 
 // ⭐ Auswahl über alle Seiten: null = nur aktuelle Seite, sonst Array aller IDs
 var alleSeitenIds = null;
@@ -1707,6 +1741,7 @@ if (selectAllDesktop) {
 function bulkAction(action) {
     var ids = getSelectedIds();
     if (ids.length === 0) return;
+    bulkAuswahlSpeichern();   // ⭐ Kombo-Auswahl für nach dem Neuladen merken
 
     var messages = {
         'delete': ids.length + ' Gebäude endgültig löschen?',
