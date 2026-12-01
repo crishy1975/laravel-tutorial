@@ -54,6 +54,7 @@ class Gebaeude extends Model
         'nicht_erreicht_am', // ⭐ NEU: Kunde nicht erreicht
         'gemeldet_am',       // ⭐ NEU: an Gemeinde gemeldet
         'rechnung_schreiben',
+        'rechnung_suche_ausblenden', // ⭐ NEU: aus Suche "Rechnung Vorjahre, keine aktuell" ausblenden
         'm01',
         'm02',
         'm03',
@@ -90,6 +91,7 @@ class Gebaeude extends Model
         'updated_at'           => 'datetime',
         'faellig'              => 'boolean',
         'rechnung_schreiben'   => 'boolean',
+        'rechnung_suche_ausblenden' => 'boolean', // ⭐ NEU
         'geplante_reinigungen' => 'integer',
         'gemachte_reinigungen' => 'integer',
         'm01' => 'boolean',
