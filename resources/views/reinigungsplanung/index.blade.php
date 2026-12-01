@@ -1,6 +1,7 @@
 {{-- ═══════════════════════════════════════════════════════════════
      ZIEL: resources/views/reinigungsplanung/index.blade.php
      Reinigungsplanung – Übersicht (Status, Intern, Monate, Nicht erreicht)
+     ⭐ NEU: Button "Drucken" → Druckliste (route reinigungsplanung.drucken)
      ═══════════════════════════════════════════════════════════════ --}}
 @extends('layouts.app')
 
@@ -176,9 +177,10 @@
             <a href="{{ route('reinigungsplanung.export', request()->query()) }}" class="btn btn-outline-secondary">
                 <i class="bi bi-file-earmark-excel"></i> CSV
             </a>
-            <button type="button" class="btn btn-outline-secondary" onclick="window.print()">
-                <i class="bi bi-printer"></i>
-            </button>
+            <a href="{{ route('reinigungsplanung.drucken') }}" target="_blank" class="btn btn-outline-secondary"
+               title="Druckliste (aktueller Filter, alle Seiten)">
+                <i class="bi bi-printer"></i> Drucken
+            </a>
         </div>
         {{-- Mobile: Dropdown --}}
         <div class="dropdown d-md-none">
@@ -201,6 +203,11 @@
                 <li>
                     <a class="dropdown-item" href="{{ route('reinigungsplanung.export', request()->query()) }}">
                         <i class="bi bi-file-earmark-excel"></i> CSV Export
+                    </a>
+                </li>
+                <li>
+                    <a class="dropdown-item" href="{{ route('reinigungsplanung.drucken') }}" target="_blank">
+                        <i class="bi bi-printer"></i> Druckliste
                     </a>
                 </li>
             </ul>
