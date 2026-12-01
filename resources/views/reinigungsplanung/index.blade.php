@@ -3,6 +3,7 @@
      Reinigungsplanung – Übersicht (Status, Intern, Monate, Nicht erreicht)
      ⭐ NEU: Button "Drucken" → Druckliste (route reinigungsplanung.drucken)
      ⭐ NEU: Tour-/Monat-Kombo in der Bulk-Leiste bleibt nach Neuladen erhalten
+     ⭐ NEU: F2 = aktuellen Monat bei ausgewählten Gebäuden setzen (Hinweis in der Bulk-Leiste)
      ═══════════════════════════════════════════════════════════════ --}}
 @extends('layouts.app')
 
@@ -443,13 +444,18 @@
                                 @endif
                             @endfor
                         </select>
-                        <button type="button" class="btn btn-success btn-sm" onclick="bulkAction('month-set')" title="Monat setzen">
+                        <button type="button" class="btn btn-success btn-sm" onclick="bulkAction('month-set')" title="Monat setzen (F2 = aktueller Monat)">
                             <i class="bi bi-calendar-plus"></i>
                         </button>
                         <button type="button" class="btn btn-outline-secondary btn-sm" onclick="bulkAction('month-remove')" title="Monat entfernen">
                             <i class="bi bi-calendar-minus"></i>
                         </button>
                     </div>
+
+                    {{-- ⭐ Hinweis Tastenkürzel --}}
+                    <span class="small text-muted d-none d-md-inline" title="Setzt den aktuellen Monat bei allen ausgewählten Gebäuden">
+                        <kbd>F2</kbd> = {{ $monate[now()->month] }} setzen
+                    </span>
 
                     <div class="vr d-none d-sm-block"></div>
 
@@ -1636,6 +1642,27 @@ function bulkAuswahlSpeichern() {
     document.getElementById('bulkMonatSelect')?.addEventListener('change', bulkAuswahlSpeichern);
 })();
 
+// ⭐ Tastenkürzel F2: aktuellen Monat bei den ausgewählten Gebäuden setzen
+const AKTUELLER_MONAT = {{ now()->month }};
+
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'F2' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+
+    // nicht, wenn gerade ein Dialog (Modal) offen ist
+    if (document.querySelector('.modal.show')) return;
+
+    if (getSelectedIds().length === 0) {
+        alert('Bitte zuerst Gebäude auswählen (F2 setzt den aktuellen Monat).');
+        return;
+    }
+
+    var monatSelect = document.getElementById('bulkMonatSelect');
+    if (!monatSelect) return;
+    monatSelect.value = String(AKTUELLER_MONAT);
+    bulkAction('month-set');
+});
+
 // ⭐ Auswahl über alle Seiten: null = nur aktuelle Seite, sonst Array aller IDs
 var alleSeitenIds = null;
 
@@ -1747,7 +1774,7 @@ function bulkAction(action) {
         'delete': ids.length + ' Gebäude endgültig löschen?',
         'tour-remove': 'Tour bei ' + ids.length + ' Gebäuden entfernen?',
         'tour-set': 'Tour bei ' + ids.length + ' Gebäuden setzen?',
-        'month-set': 'Monat bei ' + ids.length + ' Gebäuden setzen?',
+        'month-set': 'Monat ' + (document.getElementById('bulkMonatSelect')?.value || '') + ' bei ' + ids.length + ' Gebäuden setzen?',
         'month-remove': 'Monat bei ' + ids.length + ' Gebäuden entfernen?'
     };
 
