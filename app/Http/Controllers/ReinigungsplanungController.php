@@ -10,6 +10,7 @@
 // ⭐ Interne Nr. (intern) mit ±-Korrektur
 // ⭐ NEU: Filterlogik zentral in buildQuery() – genutzt von
 //         index(), export(), drucken() und ids() ("alle Seiten auswählen")
+// ⭐ NEU: Filter "rechnung" = fehlt_aktuell (Rechnung Vorjahre, keine im akt. Jahr)
 // ⭐ NEU: drucken() – Druckliste mit aktuellem Filter + Sortierung,
 //         mit Platz für Korrekturen (Name, Intern, Handy)
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -29,7 +30,7 @@ class ReinigungsplanungController extends Controller
 {
     protected const SESSION_KEY = 'reinigungsplanung_filter';
 
-    protected const FILTER_KEYS = ['codex', 'gebaeude', 'monat', 'tour', 'status', 'datum', 'person'];
+    protected const FILTER_KEYS = ['codex', 'gebaeude', 'monat', 'tour', 'status', 'datum', 'person', 'rechnung'];
 
     public function __construct(
         protected FaelligkeitsService $faelligkeitsService
@@ -69,6 +70,7 @@ class ReinigungsplanungController extends Controller
         $filterStatus   = $filters['status'] ?? '';
         $filterDatum    = $filters['datum'] ?? '';
         $filterPerson   = $filters['person'] ?? '';
+        $filterRechnung = $filters['rechnung'] ?? '';   // ⭐ NEU
 
         // ── Statistik (gleiche Filter, aber OHNE Status) ──────────────────
         $statsBase = $this->buildQuery(array_merge($filters, ['status' => '']));
@@ -116,6 +118,7 @@ class ReinigungsplanungController extends Controller
             'filterStatus',
             'filterDatum',
             'filterPerson',
+            'filterRechnung',
             'nachrichtVorschlaege',
             'meldungenOffen'
         ));
@@ -544,6 +547,10 @@ class ReinigungsplanungController extends Controller
         if (!empty($f['gebaeude'])) {
             $teile[] = 'Suche: ' . $f['gebaeude'];
         }
+        if (($f['rechnung'] ?? '') === 'fehlt_aktuell') {
+            $j = now()->year;
+            $teile[] = 'Rechnung ' . ($j - 2) . '/' . ($j - 1) . ', keine ' . $j;
+        }
 
         return $teile;
     }
@@ -613,6 +620,7 @@ class ReinigungsplanungController extends Controller
         $suche  = $f['gebaeude'] ?? '';
         $tour   = $f['tour'] ?? '';
         $status = $f['status'] ?? '';
+        $rechnung = $f['rechnung'] ?? '';
 
         // Datum und/oder Person (über Timeline)
         if (!empty($datum) || !empty($person)) {
@@ -652,10 +660,40 @@ class ReinigungsplanungController extends Controller
             });
         }
 
+        // ⭐ NEU: Rechnung in den 2 Vorjahren, aber (noch) keine im aktuellen Jahr
+        if ($rechnung === 'fehlt_aktuell') {
+            $this->rechnungFehltAktuell($query);
+        }
+
         // Status
         $this->applyStatusFilter($query, $status);
 
         return $query;
+    }
+
+    /**
+     * ⭐ Gebäude mit Rechnung in einem der 2 Vorjahren, aber ohne Rechnung
+     * im aktuellen Jahr (2026: Rechnung 2024 oder 2025, keine 2026).
+     *
+     * Gezählt werden nur echte Rechnungen: keine Gutschriften, keine
+     * stornierten. Entwürfe zählen mit. Gelöschte (Papierkorb) nicht.
+     */
+    protected function rechnungFehltAktuell($query): void
+    {
+        $jahr = now()->year;
+
+        $gueltig = function ($q) {
+            $q->where(fn ($x) => $x->whereNull('typ_rechnung')->orWhere('typ_rechnung', '!=', 'gutschrift'))
+              ->where(fn ($x) => $x->whereNull('status')->orWhere('status', '!=', 'cancelled'));
+        };
+
+        $query->whereHas('rechnungen', function ($q) use ($jahr, $gueltig) {
+            $q->whereIn('jahr', [$jahr - 2, $jahr - 1]);
+            $gueltig($q);
+        })->whereDoesntHave('rechnungen', function ($q) use ($jahr, $gueltig) {
+            $q->where('jahr', $jahr);
+            $gueltig($q);
+        });
     }
 
     /**
