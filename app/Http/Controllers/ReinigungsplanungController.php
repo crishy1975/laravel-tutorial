@@ -9,7 +9,9 @@
 // ⭐ Status "Angekündigt" (angekuendigt_am / angekuendigt_fuer)
 // ⭐ Interne Nr. (intern) mit ±-Korrektur
 // ⭐ NEU: Filterlogik zentral in buildQuery() – genutzt von
-//         index(), export() und ids() ("alle Seiten auswählen")
+//         index(), export(), drucken() und ids() ("alle Seiten auswählen")
+// ⭐ NEU: drucken() – Druckliste mit aktuellem Filter + Sortierung,
+//         mit Platz für Korrekturen (Name, Intern, Handy)
 // ═══════════════════════════════════════════════════════════════════════════════
 
 namespace App\Http\Controllers;
@@ -93,21 +95,7 @@ class ReinigungsplanungController extends Controller
             ->appends($filters);
 
         // Attribute für View (aus DB-Feldern, KEIN Service-Aufruf!)
-        $gebaeude->getCollection()->transform(function ($g) {
-            $g->letzte_reinigung_datum = $g->letzter_termin ? Carbon::parse($g->letzter_termin) : null;
-            $g->ist_erledigt           = !$g->faellig;
-            $g->ist_gemeldet           = !$g->ist_erledigt && $g->gemeldet_am !== null;
-            $g->ist_nicht_erreicht     = !$g->ist_erledigt && !$g->ist_gemeldet && $g->nicht_erreicht_am !== null;
-            $g->ist_angekuendigt       = !$g->ist_erledigt && !$g->ist_gemeldet && !$g->ist_nicht_erreicht
-                                         && $g->angekuendigt_am !== null;
-            $g->naechste_faelligkeit   = $g->datum_faelligkeit ? Carbon::parse($g->datum_faelligkeit) : null;
-            // ⭐ Aktive Reinigungsmonate als Liste, z.B. [3, 10]
-            $g->monate_aktiv = array_values(array_filter(
-                range(1, 12),
-                fn ($m) => (bool) $g->{'m' . str_pad((string) $m, 2, '0', STR_PAD_LEFT)}
-            ));
-            return $g;
-        });
+        $gebaeude->getCollection()->transform(fn ($g) => $this->anzeigeAttribute($g));
 
         $touren = Tour::orderBy('name')->get(['id', 'name', 'aktiv']);
         $users  = User::orderBy('name')->get(['id', 'name']);
@@ -437,13 +425,7 @@ class ReinigungsplanungController extends Controller
      */
     public function export(Request $request)
     {
-        // Session-Filter, Query-Parameter überschreiben
-        $filters = $this->filtersAusSession($request);
-        foreach (self::FILTER_KEYS as $key) {
-            if ($request->has($key)) {
-                $filters[$key] = $request->input($key, '');
-            }
-        }
+        $filters = $this->filtersMitQuery($request);
 
         $gebaeude = $this->buildQuery($filters)
             ->with(['touren'])
@@ -502,6 +484,71 @@ class ReinigungsplanungController extends Controller
     }
 
     // ═══════════════════════════════════════════════════════════════════════
+    // DRUCKEN
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /**
+     * ⭐ Druckliste (gleiche Filter + Sortierung wie die Liste, alle Seiten)
+     * mit Platz für Korrekturen von Name, Intern und Handynummer.
+     *
+     * Route: GET /reinigungsplanung/drucken
+     */
+    public function drucken(Request $request)
+    {
+        $filters = $this->filtersMitQuery($request);
+
+        $gebaeude = $this->buildQuery($filters)
+            ->with(['touren'])
+            ->sortByAddress()
+            ->get()
+            ->map(fn ($g) => $this->anzeigeAttribute($g));
+
+        $filterText = $this->filterBeschreibung($filters);
+
+        return view('reinigungsplanung.drucken', compact('gebaeude', 'filterText'));
+    }
+
+    /**
+     * Lesbare Beschreibung der aktiven Filter (für den Kopf der Druckliste)
+     */
+    protected function filterBeschreibung(array $f): array
+    {
+        $monate      = $this->monatsNamen();
+        $statusNamen = [
+            'offen'          => 'Offen',
+            'angekuendigt'   => 'Angekündigt',
+            'nicht_erreicht' => 'Nicht erreicht',
+            'gemeldet'       => 'Gemeldet',
+            'erledigt'       => 'Erledigt',
+        ];
+
+        $teile = [];
+        if (!empty($f['monat']) && isset($monate[(int) $f['monat']])) {
+            $teile[] = 'Monat: ' . $monate[(int) $f['monat']];
+        }
+        if (!empty($f['tour'])) {
+            $teile[] = 'Tour: ' . (Tour::find($f['tour'])?->name ?? '?');
+        }
+        if (!empty($f['status'])) {
+            $teile[] = 'Status: ' . ($statusNamen[$f['status']] ?? $f['status']);
+        }
+        if (!empty($f['datum'])) {
+            $teile[] = 'Datum: ' . rescue(fn () => Carbon::parse($f['datum'])->format('d.m.Y'), $f['datum'], false);
+        }
+        if (!empty($f['person'])) {
+            $teile[] = 'Wer: ' . (User::find($f['person'])?->name ?? '?');
+        }
+        if (!empty($f['codex'])) {
+            $teile[] = 'Codex: ' . $f['codex'];
+        }
+        if (!empty($f['gebaeude'])) {
+            $teile[] = 'Suche: ' . $f['gebaeude'];
+        }
+
+        return $teile;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
     // FILTER-LOGIK (zentral)
     // ═══════════════════════════════════════════════════════════════════════
 
@@ -512,6 +559,41 @@ class ReinigungsplanungController extends Controller
     {
         $defaults = array_fill_keys(self::FILTER_KEYS, '');
         return array_merge($defaults, (array) $request->session()->get(self::SESSION_KEY, []));
+    }
+
+    /**
+     * Session-Filter, durch Query-Parameter überschreibbar (Export / Drucken)
+     */
+    protected function filtersMitQuery(Request $request): array
+    {
+        $filters = $this->filtersAusSession($request);
+        foreach (self::FILTER_KEYS as $key) {
+            if ($request->has($key)) {
+                $filters[$key] = $request->input($key, '');
+            }
+        }
+        return $filters;
+    }
+
+    /**
+     * Anzeige-Attribute (Status, Datumswerte, Monate) aus DB-Feldern –
+     * KEIN Service-Aufruf. Genutzt von index() und drucken().
+     */
+    protected function anzeigeAttribute(Gebaeude $g): Gebaeude
+    {
+        $g->letzte_reinigung_datum = $g->letzter_termin ? Carbon::parse($g->letzter_termin) : null;
+        $g->ist_erledigt           = !$g->faellig;
+        $g->ist_gemeldet           = !$g->ist_erledigt && $g->gemeldet_am !== null;
+        $g->ist_nicht_erreicht     = !$g->ist_erledigt && !$g->ist_gemeldet && $g->nicht_erreicht_am !== null;
+        $g->ist_angekuendigt       = !$g->ist_erledigt && !$g->ist_gemeldet && !$g->ist_nicht_erreicht
+                                     && $g->angekuendigt_am !== null;
+        $g->naechste_faelligkeit   = $g->datum_faelligkeit ? Carbon::parse($g->datum_faelligkeit) : null;
+        // ⭐ Aktive Reinigungsmonate als Liste, z.B. [3, 10]
+        $g->monate_aktiv = array_values(array_filter(
+            range(1, 12),
+            fn ($m) => (bool) $g->{'m' . str_pad((string) $m, 2, '0', STR_PAD_LEFT)}
+        ));
+        return $g;
     }
 
     /**
