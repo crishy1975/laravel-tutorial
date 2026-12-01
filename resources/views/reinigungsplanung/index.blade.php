@@ -3,6 +3,7 @@
      Reinigungsplanung – Übersicht (Status, Intern, Monate, Nicht erreicht)
      ⭐ NEU: Button "Drucken" → Druckliste (route reinigungsplanung.drucken)
      ⭐ NEU: Tour-/Monat-Kombo in der Bulk-Leiste bleibt nach Neuladen erhalten
+     ⭐ NEU: Filter "Rechnung" (Vorjahre ja, aktuelles Jahr nein)
      ⭐ NEU: F2 = aktuellen Monat bei ausgewählten Gebäuden setzen (Hinweis in der Bulk-Leiste)
      ═══════════════════════════════════════════════════════════════ --}}
 @extends('layouts.app')
@@ -286,7 +287,7 @@
                 <h6 class="mb-0">
                     <i class="bi bi-funnel"></i> Filter
                     @php
-                        $activeFilters = collect([$filterCodex, $filterGebaeude, $filterMonat, $filterTour, $filterStatus, $filterDatum, $filterPerson])->filter()->count();
+                        $activeFilters = collect([$filterCodex, $filterGebaeude, $filterMonat, $filterTour, $filterStatus, $filterDatum, $filterPerson, $filterRechnung])->filter()->count();
                     @endphp
                     @if($activeFilters > 0)
                         <span class="badge bg-primary ms-1">{{ $activeFilters }}</span>
@@ -352,6 +353,17 @@
                                 <option value="nicht_erreicht" @selected($filterStatus == 'nicht_erreicht')>Nicht erreicht</option>
                                 <option value="gemeldet" @selected($filterStatus == 'gemeldet')>Gemeldet</option>
                                 <option value="erledigt" @selected($filterStatus == 'erledigt')>Erledigt</option>
+                            </select>
+                        </div>
+                        {{-- ⭐ NEU: Rechnungs-Filter --}}
+                        @php $rjahr = now()->year; @endphp
+                        <div class="col-6 col-md-auto">
+                            <label for="rechnung" class="form-label small mb-1">Rechnung</label>
+                            <select name="rechnung" id="rechnung" class="form-select form-select-sm" onchange="this.form.submit()">
+                                <option value="" @selected($filterRechnung == '')>Alle</option>
+                                <option value="fehlt_aktuell" @selected($filterRechnung == 'fehlt_aktuell')>
+                                    {{ $rjahr - 2 }}/{{ $rjahr - 1 }} ja, {{ $rjahr }} nein
+                                </option>
                             </select>
                         </div>
                         <div class="col-6 col-md-auto d-flex align-items-end gap-1">
