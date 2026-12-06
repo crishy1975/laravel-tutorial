@@ -510,6 +510,15 @@
                             </div>
                         @endif
 
+                        {{-- Hinweis: Messung bereits ans Amt exportiert --}}
+                        @if($letzteMessung && $letzteMessung->exported_at)
+                            <div class="alert alert-info py-2 mb-2 small">
+                                <i class="bi bi-envelope-check"></i>
+                                Diese Messung wurde am <strong>{{ \Carbon\Carbon::parse($letzteMessung->exported_at)->format('d.m.Y H:i') }}</strong>
+                                ans Amt exportiert. Wenn du etwas änderst, wird sie beim nächsten Amt-Export <strong>erneut übermittelt</strong>.
+                            </div>
+                        @endif
+
                         {{-- Modal-Fehler --}}
                         @if($modalError)
                             <div class="alert alert-danger py-2 mb-2">
