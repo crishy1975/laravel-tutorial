@@ -222,6 +222,12 @@
                             <i class="bi bi-search"></i>
                             <span class="d-none d-md-inline">Filtern</span>
                         </button>
+                        <button wire:click="exportXls" class="btn btn-outline-success btn-sm" title="Gefilterte Anlagen als Excel herunterladen"
+                                wire:loading.attr="disabled" wire:target="exportXls">
+                            <span wire:loading.remove wire:target="exportXls"><i class="bi bi-file-earmark-excel"></i></span>
+                            <span wire:loading wire:target="exportXls"><span class="spinner-border spinner-border-sm"></span></span>
+                            <span class="d-none d-md-inline">Excel</span>
+                        </button>
                         @if($activeFilters > 0)
                             <button wire:click="resetFilters" class="btn btn-outline-secondary btn-sm" title="Filter zurücksetzen">
                                 <i class="bi bi-x-lg"></i>
