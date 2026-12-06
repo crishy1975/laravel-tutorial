@@ -120,7 +120,7 @@
             <h6 class="mb-0">
                 <i class="bi bi-funnel"></i> Filter
                 @php
-                    $activeFilters = collect([$filterKodex, $filterBeschreibung, $filterOrt, $filterStrasse, $filterHersteller, $filterGemessen, $filterExportStatus, $filterAmt])->filter()->count();
+                    $activeFilters = collect([$filterKodex, $filterBeschreibung, $filterOrt, $filterStrasse, $filterHersteller, $filterGemessen, $filterExportStatus, $filterAmt, $filterBemerkung])->filter()->count();
                     // Status nur als "aktiv" zählen wenn vom Default ('1' = Aktiv) abweicht
                     if ($filterStatus !== '1') {
                         $activeFilters++;
@@ -170,6 +170,26 @@
                             <option value="1">Exportiert</option>
                             <option value="0">Nicht exp.</option>
                         </select>
+                    </div>
+                    <div class="col-4 col-md-2">
+                        <label class="form-label small mb-1">Bemerkung</label>
+                        <div class="input-group input-group-sm">
+                            <select wire:model="filterBemerkung" class="form-select form-select-sm">
+                                <option value="">Alle</option>
+                                @foreach($bemerkungen as $b)
+                                    <option value="{{ $b }}">{{ $b }}</option>
+                                @endforeach
+                                <option value="__leer__">(ohne)</option>
+                            </select>
+                            @if($anzahlBemerkungen > 0)
+                                <button type="button" class="btn btn-outline-danger px-1"
+                                        wire:click="alleBemerkungenLoeschen"
+                                        wire:confirm="Alle Bemerkungen bei {{ $anzahlBemerkungen }} Anlage(n) löschen?"
+                                        title="Alle Bemerkungen löschen ({{ $anzahlBemerkungen }})">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            @endif
+                        </div>
                     </div>
                     <div class="col-4 col-md-1">
                         <label class="form-label small mb-1" title="Liste fehlender Messungen vom Amt">Amt-Liste</label>
@@ -222,7 +242,15 @@
                 <i class="bi bi-check2-square me-2"></i>
                 <strong>{{ count($selectedAnlagen) }}</strong> Anlage(n) ausgewählt
             </div>
-            <div class="d-flex gap-2">
+            <div class="d-flex gap-2 flex-wrap align-items-center">
+                <div class="input-group input-group-sm" style="width: 190px;">
+                    <input type="text" class="form-control" maxlength="5" placeholder="Bem."
+                           wire:model="bulkBemerkung" wire:keydown.enter="setBemerkungFuerAuswahl"
+                           title="Kürzel für alle ausgewählten Anlagen (leer = löschen)">
+                    <button type="button" class="btn btn-outline-primary" wire:click="setBemerkungFuerAuswahl">
+                        <i class="bi bi-tag"></i> setzen
+                    </button>
+                </div>
                 <button type="button" class="btn btn-outline-secondary btn-sm" wire:click="selectAllFiltered">
                     <i class="bi bi-check-all"></i> Alle gefilterten auswählen
                 </button>
@@ -273,6 +301,12 @@
                             <th style="width: 90px;" wire:click="sortBy('Feld_a')">
                                 Kodex
                                 @if($sortField === 'Feld_a')
+                                    <i class="bi bi-arrow-{{ $sortDirection === 'asc' ? 'up' : 'down' }} ms-1"></i>
+                                @endif
+                            </th>
+                            <th style="width: 75px;" wire:click="sortBy('bemerkung')" title="Kurz-Bemerkung (max. 5 Zeichen) – klicken zum Sortieren">
+                                Bem.
+                                @if($sortField === 'bemerkung')
                                     <i class="bi bi-arrow-{{ $sortDirection === 'asc' ? 'up' : 'down' }} ms-1"></i>
                                 @endif
                             </th>
@@ -347,6 +381,15 @@
                                 <td>
                                     <a href="{{ route('messungen.anlagen.edit', $anlage->Feld_a) }}"
                                        class="fw-bold text-decoration-none font-monospace">{{ $anlage->Feld_a }}</a>
+                                </td>
+                                <td>
+                                    <input type="text" maxlength="5"
+                                           class="form-control form-control-sm px-1 text-center fw-semibold bemerkung-input"
+                                           value="{{ $anlage->bemerkung }}"
+                                           wire:key="bem-{{ $kodexStr }}-{{ $anlage->bemerkung }}"
+                                           wire:change="setBemerkung('{{ $kodexStr }}', $event.target.value)"
+                                           onkeydown="if(event.key==='Enter'){this.blur();}"
+                                           title="Kurz-Bemerkung (max. 5 Zeichen)">
                                 </td>
                                 <td>
                                     <a href="{{ route('messungen.anlagen.edit', $anlage->Feld_a) }}"
@@ -498,9 +541,17 @@
                                 </div>
                             @endif
 
-                            {{-- Zeile 3: Hersteller/Baujahr + Aktionen --}}
+                            {{-- Zeile 3: Bemerkung, Hersteller/Baujahr + Aktionen --}}
                             <div class="d-flex justify-content-between align-items-center ps-4">
-                                <div class="small text-muted">
+                                <div class="small text-muted d-flex align-items-center gap-2">
+                                    <input type="text" maxlength="5" placeholder="Bem."
+                                           class="form-control form-control-sm px-1 text-center fw-semibold bemerkung-input"
+                                           style="width: 60px;"
+                                           value="{{ $anlage->bemerkung }}"
+                                           wire:key="mbem-{{ $kodexStr }}-{{ $anlage->bemerkung }}"
+                                           wire:change="setBemerkung('{{ $kodexStr }}', $event.target.value)"
+                                           onkeydown="if(event.key==='Enter'){this.blur();}">
+                                    <span>
                                     @if($anlage->Feld_y)
                                         <i class="bi bi-wrench"></i> {{ $anlage->Feld_y }}
                                         @if($anlage->Feld_z)
@@ -510,6 +561,7 @@
                                             &middot; {{ $anlage->Feld_ab }} kW
                                         @endif
                                     @endif
+                                    </span>
                                 </div>
                                 <div class="btn-group btn-group-sm">
                                     <a href="{{ route('messungen.anlagen.edit', $anlage->Feld_a) }}"
@@ -1019,6 +1071,9 @@
 
 @push('styles')
 <style>
+    .bemerkung-input { width: 60px; text-transform: none; }
+    .bemerkung-input:not(:focus) { border-color: transparent; background: transparent; }
+    .bemerkung-input:not(:focus):hover { border-color: #ced4da; }
     .stat-card { transition: transform 0.2s, box-shadow 0.2s; }
     .stat-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
     .stat-number { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }

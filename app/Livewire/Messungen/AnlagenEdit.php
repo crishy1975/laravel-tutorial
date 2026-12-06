@@ -1,4 +1,5 @@
 <?php
+// app/Livewire/Messungen/AnlagenEdit.php
 
 namespace App\Livewire\Messungen;
 
@@ -6,6 +7,7 @@ use Livewire\Component;
 use Livewire\Attributes\Layout;
 use App\Models\Impianto;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 #[Layout('layouts.app')]
 class AnlagenEdit extends Component
@@ -29,6 +31,9 @@ class AnlagenEdit extends Component
     public $Feld_t, $Feld_u;       // Straße IT/DE
     public $Feld_v;                 // Hausnummer
 
+    // Kurz-Bemerkung (max. 5 Zeichen, zum Sortieren/Filtern in der Anlagenliste)
+    public $bemerkung = '';
+
     // Kessel
     public $Feld_x;                 // Status
     public $Feld_y;                 // Hersteller
@@ -43,6 +48,7 @@ class AnlagenEdit extends Component
         'Feld_y' => 'nullable|string|max:100',
         'Feld_z' => 'nullable|string|max:4',
         'Feld_ab' => 'nullable|string|max:10',
+        'bemerkung' => 'nullable|string|max:5',
     ];
 
     public function mount($kodex)
@@ -56,6 +62,7 @@ class AnlagenEdit extends Component
                 $this->$field = $this->anlage->$field ?? '';
             }
         }
+        $this->bemerkung = $this->anlage->bemerkung ?? '';
     }
 
     public function save()
@@ -86,6 +93,12 @@ class AnlagenEdit extends Component
             ]);
 
             $updated = $anlage->update($updateData);
+
+            // Bemerkung separat (nicht im $fillable des Models)
+            $bem = mb_substr(trim((string) $this->bemerkung), 0, 5);
+            DB::table($anlage->getTable())
+                ->where('Feld_a', $this->Feld_a)
+                ->update(['bemerkung' => $bem === '' ? null : $bem]);
 
             if (!$updated) {
                 Log::error('Anlage::update() gab false zurück', [

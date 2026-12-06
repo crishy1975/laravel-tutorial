@@ -29,12 +29,14 @@ class AnlagenListe extends Component
     public $filterGemessen = '';
     public $filterExportStatus = '';   // '' | '1' (exportiert) | '0' (nicht exportiert)
     public $filterAmt = '';            // Amt-Liste fehlende: '' | fehlt | messen | export | pruefen | nachgereicht | nicht
+    public $filterBemerkung = '';      // Kurz-Bemerkung: '' = alle, '__leer__' = ohne, sonst genauer Wert
     public $filterStatus = '1';        // Anlagen-Status (Feld_x): '1'=aktiv, '4'=stillgelegt, '5'=abmontiert, ''=alle. Default: nur aktive
     public $filterJahr;
 
     // Multi-Select für Amt-Export
     public array $selectedAnlagen = [];   // Array von Kodex-Werten (Feld_a)
     public bool $selectAllOnPage = false; // "Alle auf dieser Seite"-Toggle
+    public string $bulkBemerkung = '';    // Bemerkung für alle ausgewählten Anlagen setzen
 
     // Event-Listener (Modal-Refresh nach Export)
     protected $listeners = ['messungen-exported' => 'refreshAfterExport'];
@@ -75,6 +77,7 @@ class AnlagenListe extends Component
         'filterGemessen' => ['except' => ''],
         'filterExportStatus' => ['except' => ''],
         'filterAmt' => ['except' => ''],
+        'filterBemerkung' => ['except' => ''],
         'filterStatus' => ['except' => '1'],
         'filterJahr' => ['except' => ''],
     ];
@@ -101,6 +104,7 @@ class AnlagenListe extends Component
             'filterGemessen',
             'filterExportStatus',
             'filterAmt',
+            'filterBemerkung',
             'filterStatus',
             'filterJahr',
             'page',
@@ -115,6 +119,7 @@ class AnlagenListe extends Component
                 $this->filterGemessen = $saved['filterGemessen'] ?? '';
                 $this->filterExportStatus = $saved['filterExportStatus'] ?? '';
                 $this->filterAmt = $saved['filterAmt'] ?? '';
+                $this->filterBemerkung = $saved['filterBemerkung'] ?? '';
                 $this->filterStatus = $saved['filterStatus'] ?? '1';
                 $this->filterJahr = $saved['filterJahr'] ?? date('Y');
                 $this->sortField = $saved['sortField'] ?? 'Feld_i';
@@ -138,6 +143,7 @@ class AnlagenListe extends Component
             'filterGemessen' => $this->filterGemessen,
             'filterExportStatus' => $this->filterExportStatus,
             'filterAmt' => $this->filterAmt,
+            'filterBemerkung' => $this->filterBemerkung,
             'filterStatus' => $this->filterStatus,
             'filterJahr' => $this->filterJahr,
             'sortField' => $this->sortField,
@@ -183,10 +189,93 @@ class AnlagenListe extends Component
         $this->filterGemessen = '';
         $this->filterExportStatus = '';
         $this->filterAmt = '';
+        $this->filterBemerkung = '';
         $this->filterStatus = '1';
         $this->filterJahr = date('Y');
         $this->resetPage();
         $this->saveToSession();
+    }
+
+    // ========== Kurz-Bemerkung ==========
+
+    /**
+     * Bemerkung normalisieren: trimmen, max. 5 Zeichen, leer → null.
+     */
+    protected function normalisiereBemerkung($wert): ?string
+    {
+        $b = mb_substr(trim((string) $wert), 0, 5);
+        return $b === '' ? null : $b;
+    }
+
+    /**
+     * Bemerkung einer Anlage direkt aus der Liste speichern (Inline-Feld).
+     */
+    public function setBemerkung($kodex, $wert): void
+    {
+        DB::table((new Impianto)->getTable())
+            ->where('Feld_a', $kodex)
+            ->update(['bemerkung' => $this->normalisiereBemerkung($wert)]);
+    }
+
+    /**
+     * Bemerkung für alle ausgewählten Anlagen setzen (leer = löschen).
+     */
+    public function setBemerkungFuerAuswahl(): void
+    {
+        if (empty($this->selectedAnlagen)) {
+            return;
+        }
+        $wert = $this->normalisiereBemerkung($this->bulkBemerkung);
+
+        $n = DB::table((new Impianto)->getTable())
+            ->whereIn('Feld_a', $this->selectedAnlagen)
+            ->update(['bemerkung' => $wert]);
+
+        session()->flash('success', $wert === null
+            ? "Bemerkung bei {$n} Anlage(n) gelöscht."
+            : "Bemerkung „{$wert}“ bei {$n} Anlage(n) gesetzt.");
+        $this->bulkBemerkung = '';
+    }
+
+    /**
+     * ALLE Bemerkungen bei allen Anlagen löschen.
+     */
+    public function alleBemerkungenLoeschen(): void
+    {
+        $n = DB::table((new Impianto)->getTable())
+            ->whereNotNull('bemerkung')
+            ->update(['bemerkung' => null]);
+
+        $this->filterBemerkung = '';
+        $this->resetPage();
+        $this->saveToSession();
+
+        session()->flash('success', "Bemerkungen bei {$n} Anlage(n) gelöscht.");
+    }
+
+    /**
+     * Anzahl Anlagen mit Bemerkung (für Button/Bestätigung).
+     */
+    public function getAnzahlBemerkungenProperty(): int
+    {
+        return DB::table((new Impianto)->getTable())
+            ->whereNotNull('bemerkung')
+            ->where('bemerkung', '!=', '')
+            ->count();
+    }
+
+    /**
+     * Alle vorhandenen Kürzel (für das Filter-Dropdown).
+     */
+    public function getBemerkungenProperty(): array
+    {
+        return DB::table((new Impianto)->getTable())
+            ->whereNotNull('bemerkung')
+            ->where('bemerkung', '!=', '')
+            ->distinct()
+            ->orderBy('bemerkung')
+            ->pluck('bemerkung')
+            ->all();
     }
 
     // ========== Amt-Export ==========
@@ -645,6 +734,13 @@ class AnlagenListe extends Component
             });
         }
 
+        // Kurz-Bemerkung
+        if ($this->filterBemerkung === '__leer__') {
+            $query->where(fn($q) => $q->whereNull('bemerkung')->orWhere('bemerkung', ''));
+        } elseif ($this->filterBemerkung !== '' && $this->filterBemerkung !== null) {
+            $query->where('bemerkung', $this->filterBemerkung);
+        }
+
         // Amt-Liste "fehlende Messungen"
         $this->applyAmtFilter($query);
 
@@ -722,8 +818,19 @@ class AnlagenListe extends Component
     {
         $query = $this->getFilteredQuery();
 
-        // Sortierung
-        $query->orderBy($this->sortField, $this->sortDirection);
+        // Sortierung (Whitelist, da sortField vom Client kommt)
+        $erlaubt = ['Feld_a', 'Feld_w', 'Feld_i', 'Feld_m', 'Feld_n', 'Feld_y', 'Feld_z', 'Feld_ab', 'bemerkung'];
+        $feld = in_array($this->sortField, $erlaubt, true) ? $this->sortField : 'Feld_i';
+        $dir = $this->sortDirection === 'desc' ? 'desc' : 'asc';
+
+        if ($feld === 'bemerkung') {
+            // Anlagen ohne Bemerkung immer ans Ende
+            $query->orderByRaw("(bemerkung IS NULL OR bemerkung = '') ASC")
+                  ->orderBy('bemerkung', $dir)
+                  ->orderBy('Feld_i', 'asc');
+        } else {
+            $query->orderBy($feld, $dir);
+        }
 
         // Sekundäre Sortierung nach Straße + Hausnummer
         if ($this->sortField !== 'Feld_m') {
@@ -782,6 +889,8 @@ class AnlagenListe extends Component
             'statistik' => $this->statistik,
             'amtMap' => AmtFehlend::mapFuerJahr($jahr),       // Key = normalisierter Kodex
             'amtInfo' => AmtFehlend::listenInfo($jahr),
+            'bemerkungen' => $this->bemerkungen,
+            'anzahlBemerkungen' => $this->anzahlBemerkungen,
             'brennstoffe' => self::BRENNSTOFFE,
             'formErrors' => $this->formErrors,
         ]);

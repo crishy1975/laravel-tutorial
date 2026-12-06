@@ -39,15 +39,22 @@
                     </div>
                     <div class="card-body py-2">
                         <div class="row g-2">
-                            <div class="col-4">
+                            <div class="col-6 col-md-3">
                                 <label class="form-label small mb-1">Anlagen-Kodex</label>
                                 <input type="text" wire:model="Feld_a" class="form-control form-control-sm bg-light" readonly>
                             </div>
-                            <div class="col-4">
+                            <div class="col-6 col-md-2">
+                                <label class="form-label small mb-1">Bemerkung</label>
+                                <input type="text" wire:model="bemerkung" maxlength="5"
+                                       class="form-control form-control-sm fw-semibold @error('bemerkung') is-invalid @enderror"
+                                       placeholder="z.B. ok">
+                                @error('bemerkung') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            <div class="col-6 col-md-3">
                                 <label class="form-label small mb-1">Kaminkehrer-Kodex 1</label>
                                 <input type="text" wire:model="Feld_b" class="form-control form-control-sm">
                             </div>
-                            <div class="col-4">
+                            <div class="col-6 col-md-4">
                                 <label class="form-label small mb-1">Kaminkehrer-Kodex 2</label>
                                 <input type="text" wire:model="Feld_c" class="form-control form-control-sm">
                             </div>
