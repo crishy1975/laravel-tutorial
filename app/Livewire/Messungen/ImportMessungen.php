@@ -1,4 +1,5 @@
 <?php
+// app/Livewire/Messungen/ImportMessungen.php
 
 namespace App\Livewire\Messungen;
 
@@ -19,6 +20,7 @@ class ImportMessungen extends Component
     public $importResult = null;
     public $isImporting = false;
     public $importErrors = [];
+    public $importHinweise = [];   // Korrekturen (z.B. Stadio 0 → 1)
     public $preview = [];
     public $showPreview = false;
     public $instrumentInfo = null;
@@ -188,6 +190,9 @@ class ImportMessungen extends Component
         
         // Messtyp
         $tipo = self::MEASUREMENT_TYPE_MAP[$measurementType] ?? '001';
+
+        // Stadio: 0 gibt es nicht (wird vom Land nicht gelesen) → auf 1 korrigieren
+        [$stadio, $stadioKorrigiert] = Messung::normalisiereStadio($fireplaceNumber);
         
         // === Rückgabe mit korrekter Formatierung ===
         return [
@@ -195,7 +200,7 @@ class ImportMessungen extends Component
             'cIM_CODICE' => trim($customerId),  // Als String speichern, später konvertieren
             'cIM_NAME' => $customerName,  // Immer aus XML, für Zuordnung
             'cMIS_TIPO' => $tipo,
-            'cMIS_STADIO' => sprintf('%01d', (int)$fireplaceNumber),
+            'cMIS_STADIO' => $stadio,
             'cMIS_DATA' => $dateDMY,
             'cMIS_DATA2' => $dateFormatted,
             'cMIS_ORA' => $timeStr,
@@ -231,6 +236,8 @@ class ImportMessungen extends Component
             '_measurementType' => $measurementType,
             '_rawDate' => $dateStr,
             '_rawTime' => $timeStr,
+            '_stadioKorrigiert' => $stadioKorrigiert,
+            '_stadioOriginal' => $fireplaceNumber,
         ];
     }
 
@@ -299,6 +306,7 @@ class ImportMessungen extends Component
         $this->showPreview = true;
         $this->instrumentInfo = null;
         $this->importErrors = [];
+        $this->importHinweise = [];
 
         try {
             $path = $this->messFile->getRealPath();
@@ -306,6 +314,29 @@ class ImportMessungen extends Component
             
             // Erste 10 Messungen für Vorschau
             $this->preview = array_slice($measurements, 0, 10);
+
+            // Hinweis nur, wenn Stadio 0 → 1 zu einer Doppelung führt
+            // (Stadio 1 am selben Tag bereits in DB oder in derselben Datei)
+            foreach ($measurements as $i => $m) {
+                if (!$m['_stadioKorrigiert']) continue;
+
+                $inDatei = false;
+                foreach ($measurements as $j => $other) {
+                    if ($i !== $j
+                        && $other['cIM_CODICE'] === $m['cIM_CODICE']
+                        && $other['cMIS_DATA'] === $m['cMIS_DATA']
+                        && $other['cMIS_TIPO'] === $m['cMIS_TIPO']
+                        && $other['cMIS_STADIO'] === '1') {
+                        $inDatei = true;
+                        break;
+                    }
+                }
+
+                if ($inDatei || Messung::hatStadio1Konflikt($m['cIM_CODICE'], $m['cMIS_DATA'], $m['cMIS_TIPO'])) {
+                    $this->importHinweise[] = "Kodex {$m['cIM_CODICE']}, {$m['cMIS_DATA2']} {$m['cMIS_ORA']}: "
+                        . 'Stadio 0 → 1 gesetzt, es gibt am selben Tag aber bereits ein Stadio 1 – bitte prüfen!';
+                }
+            }
             
         } catch (\Exception $e) {
             $this->importErrors[] = 'Fehler beim Lesen der Datei: ' . $e->getMessage();
@@ -322,6 +353,7 @@ class ImportMessungen extends Component
         $this->isImporting = true;
         $this->importResult = null;
         $this->importErrors = [];
+        $this->importHinweise = [];
 
         $result = [
             'total' => 0,
@@ -330,6 +362,7 @@ class ImportMessungen extends Component
             'skippedDuplicate' => 0,
             'skippedOhneAnlage' => 0,
             'skippedInvalidKodex' => 0,
+            'stadioKorrigiert' => 0,
             'errors' => 0,
         ];
 
@@ -338,19 +371,25 @@ class ImportMessungen extends Component
             $measurements = $this->parseXmlFile($path);
             
             DB::beginTransaction();
+            $korrigierteMessungen = [];
 
             foreach ($measurements as $data) {
                 $result['total']++;
                 
+                $stadioKorrigiert = $data['_stadioKorrigiert'];
+                $stadioOriginal = $data['_stadioOriginal'];
+
                 // Temporäre Preview-Felder entfernen
                 unset(
+                    $data['_stadioKorrigiert'],
+                    $data['_stadioOriginal'],
                     $data['_customerName'], 
                     $data['_measurementType'], 
                     $data['_rawDate'], 
                     $data['_rawTime']
                 );
 
-                // Validierung: Kodex-Länge prüfen (ursprünglich max 6 Zeichen, jetzt 16)
+                // Validierung: Kodex-Länge prüfen (max 16 Zeichen)
                 if (strlen($data['cIM_CODICE']) > 16) {
                     if ($this->skipInvalidKodex) {
                         $result['skippedInvalidKodex']++;
@@ -390,10 +429,30 @@ class ImportMessungen extends Component
                     
                     $messung->save();
                     $result['imported']++;
+
+                    if ($stadioKorrigiert) {
+                        $result['stadioKorrigiert']++;
+                        $korrigierteMessungen[] = [
+                            'id'       => $messung->id,
+                            'original' => $stadioOriginal,
+                            'data'     => $data,
+                        ];
+                    }
                     
                 } catch (\Exception $e) {
                     $result['errors']++;
                     $this->importErrors[] = "Kodex {$data['cIM_CODICE']}, Datum {$data['cMIS_DATA2']}: " . $e->getMessage();
+                }
+            }
+
+            // Hinweise für korrigierte Stadien – erst NACH dem Import prüfen,
+            // damit auch Feuerstätte 1 aus derselben Datei erkannt wird.
+            // Hinweis nur bei Doppelung (Stadio 1 am selben Tag bereits vorhanden)
+            foreach ($korrigierteMessungen as $k) {
+                $d = $k['data'];
+                if (Messung::hatStadio1Konflikt($d['cIM_CODICE'], $d['cMIS_DATA'], $d['cMIS_TIPO'], $k['id'])) {
+                    $this->importHinweise[] = "Kodex {$d['cIM_CODICE']}, {$d['cMIS_DATA2']} {$d['cMIS_ORA']}: "
+                        . 'Stadio 0 → 1 gesetzt, es gibt am selben Tag aber bereits ein Stadio 1 – bitte prüfen!';
                 }
             }
 
@@ -415,6 +474,7 @@ class ImportMessungen extends Component
         $this->messFile = null;
         $this->importResult = null;
         $this->importErrors = [];
+        $this->importHinweise = [];
         $this->preview = [];
         $this->showPreview = false;
         $this->instrumentInfo = null;

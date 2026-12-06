@@ -1,4 +1,5 @@
 <?php
+// app/Livewire/Messungen/MessungenListe.php
 
 namespace App\Livewire\Messungen;
 
@@ -50,6 +51,7 @@ class MessungenListe extends Component
     // Modal: Neue/Bearbeiten Messung
     public $showMessungModal = false;
     public $editMessungId = null;
+    public $editExportiertAm = null;   // Hinweis im Modal: Messung bereits ans Amt exportiert
     public $modalError = null;
     public $messung = [
         'cIM_CODICE' => '',
@@ -389,7 +391,7 @@ class MessungenListe extends Component
 
         $this->closeAnlageModal();
 
-        session()->flash('success', "Messung wurde der Anlage {$anlageKodex} zugeordnet.");
+        session()->flash('success', trim("Messung wurde der Anlage {$anlageKodex} zugeordnet. " . $messung->speicherHinweis()));
     }
 
     // ========== Modal: Neue/Bearbeiten Messung ==========
@@ -433,6 +435,9 @@ class MessungenListe extends Component
         $m = Messung::findOrFail($id);
 
         $this->editMessungId = $id;
+        $this->editExportiertAm = $m->exported_at
+            ? \Carbon\Carbon::parse($m->exported_at)->format('d.m.Y H:i')
+            : null;
         $this->messung = [
             'cIM_CODICE' => $m->cIM_CODICE ?? '',
             'cIM_NAME' => $m->cIM_NAME ?? '',
@@ -464,6 +469,7 @@ class MessungenListe extends Component
     {
         $this->showMessungModal = false;
         $this->editMessungId = null;
+        $this->editExportiertAm = null;
         $this->messung = [
             'cIM_CODICE' => '',
             'cIM_NAME' => '',
@@ -557,10 +563,12 @@ class MessungenListe extends Component
         $this->validate([
             'messung.cIM_CODICE' => 'required|min:1',
             'messung.cIM_NAME' => 'required|min:2',
-            'messung.cMIS_STADIO' => 'required',
+            'messung.cMIS_STADIO' => 'required|integer|min:1',
             'messung.cMIS_DATA2' => 'required',
             'messung.cMIS_COMBUSTIBILE' => 'required',
         ], [
+            'messung.cMIS_STADIO.min' => 'Stadio muss mindestens 1 sein (Stadio 0 wird vom Land nicht gelesen).',
+            'messung.cMIS_STADIO.integer' => 'Stadio muss eine ganze Zahl sein.',
             'messung.cIM_CODICE.required' => 'Kodex ist erforderlich.',
             'messung.cIM_NAME.required' => 'Name ist erforderlich.',
             'messung.cIM_NAME.min' => 'Name muss mindestens 2 Zeichen haben.',
@@ -655,13 +663,13 @@ class MessungenListe extends Component
                 $messung = Messung::findOrFail($this->editMessungId);
                 $messung->update($data);
                 $this->closeMessungModal();
-                session()->flash('success', 'Messung wurde aktualisiert.');
+                session()->flash('success', trim('Messung wurde aktualisiert. ' . $messung->speicherHinweis()));
             } else {
                 // INSERT neue Messung (ohne Anlage = codeInImpianti = 0)
                 $data['codeInImpianti'] = 0;
-                Messung::create($data);
+                $messung = Messung::create($data);
                 $this->closeMessungModal();
-                session()->flash('success', 'Messung wurde erstellt.');
+                session()->flash('success', trim('Messung wurde erstellt. ' . $messung->speicherHinweis()));
             }
         } catch (\Exception $e) {
             $this->modalError = 'Fehler beim Speichern: ' . $e->getMessage();
