@@ -816,6 +816,14 @@ class AnlagenListe extends Component
 
     public function getAnlagenProperty()
     {
+        return $this->getSortierteQuery()->paginate(25);
+    }
+
+    /**
+     * Gefilterte + sortierte Query (gemeinsam für Liste und Excel-Export).
+     */
+    protected function getSortierteQuery()
+    {
         $query = $this->getFilteredQuery();
 
         // Sortierung (Whitelist, da sortField vom Client kommt)
@@ -840,7 +848,157 @@ class AnlagenListe extends Component
             $query->orderBy('Feld_n', 'asc');
         }
 
-        return $query->paginate(25);
+        return $query;
+    }
+
+    // ========== Excel-Export (wie Filter) ==========
+
+    /**
+     * Lädt die aktuell gefilterten Anlagen (alle Seiten, gleiche Sortierung) als Excel-Datei.
+     */
+    public function exportXls()
+    {
+        $jahr = (int) $this->filterJahr;
+        $anlagen = $this->getSortierteQuery()->get();
+
+        if ($anlagen->isEmpty()) {
+            session()->flash('error', 'Keine Anlagen für den Export (Filter prüfen).');
+            return null;
+        }
+
+        // --- Messungen des Jahres für alle Anlagen in EINER Abfrage (pro 1000 Kodexe) ---
+        $letzte = [];       // Kodex → letzte Messung im Jahr
+        $exportiert = [];   // Kodex → zuletzt exportierte Messung im Jahr
+        foreach ($anlagen->pluck('Feld_a')->chunk(1000) as $codes) {
+            $messungen = Messung::whereIn('cIM_CODICE', $codes->all())
+                ->whereRaw('RIGHT(cMIS_DATA, 4) = ?', [(string) $jahr])
+                ->orderByRaw("STR_TO_DATE(cMIS_DATA, '%d%m%Y') ASC")
+                ->orderBy('cMIS_ORA')
+                ->orderBy('id')
+                ->get();
+            foreach ($messungen as $m) {
+                $k = (string) $m->cIM_CODICE;
+                $letzte[$k] = $m; // aufsteigend sortiert → letzte gewinnt
+                if ($m->exported_at && (!isset($exportiert[$k]) || $m->exported_at > $exportiert[$k]->exported_at)) {
+                    $exportiert[$k] = $m;
+                }
+            }
+        }
+
+        $amtMap = AmtFehlend::mapFuerJahr($jahr);
+        $statusText = ['1' => 'aktiv', '4' => 'stillgelegt', '5' => 'abmontiert'];
+
+        // --- Tabelle aufbauen ---
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Anlagen ' . $jahr);
+
+        $kopf = [
+            'Kodex', 'Bem.', 'Aufstellungsort', 'Gemeinde', 'Straße', 'Nr.', 'Betreiber',
+            'Hersteller', 'Baujahr', 'kW', 'Status',
+            "Messung {$jahr}", 'Stadio', 'Brennstoff', 'CO mg/m³', 'NOx mg/m³', 'Ergebnis',
+            'Exportiert am', 'Amt-Hinweis', 'Letzte Messung laut Amt',
+        ];
+        $sheet->fromArray($kopf, null, 'A1');
+
+        $zeile = 2;
+        foreach ($anlagen as $a) {
+            $k = (string) $a->Feld_a;
+            $m = $letzte[$k] ?? null;
+            $e = $exportiert[$k] ?? null;
+            $amtEintrag = $amtMap->get(AmtFehlend::normalisiereCode($a->Feld_a));
+            $hinweis = AmtFehlend::hinweis($amtEintrag, $m, $e);
+
+            $werte = [
+                $k,
+                (string) ($a->bemerkung ?? ''),
+                $a->Feld_w,
+                $a->Feld_i,
+                $a->Feld_m,
+                (string) $a->Feld_n,
+                $a->Feld_o,
+                $a->Feld_y,
+                $a->Feld_z,
+                $a->Feld_ab,
+                $statusText[(string) $a->Feld_x] ?? $a->Feld_x,
+                $m?->cMIS_DATA2,
+                $m?->cMIS_STADIO,
+                $m?->cMIS_COMBUSTIBILE_P,
+                $m && $m->cMIS_MONOSSSIDO !== '' ? (int) $m->cMIS_MONOSSSIDO : null,
+                $m && $m->cMIS_BIOSSIDO_AZOTO !== '' ? (int) $m->cMIS_BIOSSIDO_AZOTO : null,
+                $m ? ($m->strEsito === '1' ? 'positiv' : ($m->strEsito === '0' ? 'negativ' : '')) : '',
+                $e ? \Carbon\Carbon::parse($e->exported_at)->format('d.m.Y') : '',
+                $hinweis['kurz'] ?? '',
+                $amtEintrag?->letzte_messung_amt?->format('d.m.Y') ?? '',
+            ];
+            $sheet->fromArray($werte, null, 'A' . $zeile);
+
+            // Kodex, Bemerkung, Hausnummer als Text (führende Nullen / "5" bleibt Text)
+            foreach (['A' => $werte[0], 'B' => $werte[1], 'F' => $werte[5]] as $spalte => $text) {
+                $sheet->setCellValueExplicit($spalte . $zeile, (string) $text, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            }
+
+            // Farben wie in der Liste
+            if ($m && $m->strEsito === '0') {
+                $sheet->getStyle("Q{$zeile}")->getFont()->getColor()->setRGB('C00000');
+            }
+            if ($hinweis) {
+                $farbe = match ($hinweis['typ']) {
+                    'messen'       => 'F8D7DA',
+                    'export'       => 'FFF3CD',
+                    'pruefen'      => 'D6D8DB',
+                    default        => 'D1ECF1',
+                };
+                $sheet->getStyle("S{$zeile}")->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setRGB($farbe);
+            }
+            $zeile++;
+        }
+
+        // Formatierung: Kopf fett, fixiert, Autofilter, Spaltenbreiten
+        $letzteSpalte = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($kopf));
+        $sheet->getStyle("A1:{$letzteSpalte}1")->getFont()->setBold(true);
+        $sheet->getStyle("A1:{$letzteSpalte}1")->getFill()
+            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+            ->getStartColor()->setRGB('E9ECEF');
+        $sheet->freezePane('B2');
+        $sheet->setAutoFilter("A1:{$letzteSpalte}" . ($zeile - 1));
+        for ($i = 1; $i <= count($kopf); $i++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i))->setAutoSize(true);
+        }
+
+        // Zweites Blatt: welche Filter aktiv waren
+        $info = $spreadsheet->createSheet();
+        $info->setTitle('Filter');
+        $info->fromArray([
+            ['Erstellt', now('Europe/Rome')->format('d.m.Y H:i')],
+            ['Anzahl Anlagen', $anlagen->count()],
+            ['Jahr', $jahr],
+            ['Kodex', $this->filterKodex],
+            ['Aufstellungsort', $this->filterBeschreibung],
+            ['Gemeinde', $this->filterOrt],
+            ['Straße', $this->filterStrasse],
+            ['Hersteller', $this->filterHersteller],
+            ['Messung', ['1' => 'Ja', '0' => 'Nein'][$this->filterGemessen] ?? 'Alle'],
+            ['Export', ['1' => 'Exportiert', '0' => 'Nicht exportiert'][$this->filterExportStatus] ?? 'Alle'],
+            ['Status', $statusText[(string) $this->filterStatus] ?? 'Alle'],
+            ['Bemerkung', $this->filterBemerkung === '__leer__' ? '(ohne)' : ($this->filterBemerkung ?: 'Alle')],
+            ['Amt-Liste', $this->filterAmt ?: 'Alle'],
+            ['Sortierung', $this->sortField . ' ' . $this->sortDirection],
+        ], null, 'A1');
+        $info->getColumnDimension('A')->setAutoSize(true);
+        $info->getColumnDimension('B')->setAutoSize(true);
+        $info->getStyle('A1:A14')->getFont()->setBold(true);
+        $spreadsheet->setActiveSheetIndex(0);
+
+        $dateiname = 'Anlagen_' . $jahr . '_' . now('Europe/Rome')->format('Y-m-d_Hi') . '.xlsx';
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet))->save('php://output');
+        }, $dateiname, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
     }
 
     /**
