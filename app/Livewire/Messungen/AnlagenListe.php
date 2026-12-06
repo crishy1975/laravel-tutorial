@@ -8,6 +8,8 @@ use Livewire\WithPagination;
 use Livewire\Attributes\Layout;
 use App\Models\Impianto;
 use App\Models\Messung;
+use App\Models\AmtFehlend;
+use Illuminate\Support\Facades\DB;
 use App\Services\GrenzwertService;
 use Carbon\Carbon;
 
@@ -26,6 +28,7 @@ class AnlagenListe extends Component
     public $filterHersteller = '';     // sucht in Feld_y (Hersteller Kessel)
     public $filterGemessen = '';
     public $filterExportStatus = '';   // '' | '1' (exportiert) | '0' (nicht exportiert)
+    public $filterAmt = '';            // Amt-Liste fehlende: '' | fehlt | messen | export | pruefen | nachgereicht | nicht
     public $filterStatus = '1';        // Anlagen-Status (Feld_x): '1'=aktiv, '4'=stillgelegt, '5'=abmontiert, ''=alle. Default: nur aktive
     public $filterJahr;
 
@@ -71,6 +74,7 @@ class AnlagenListe extends Component
         'filterHersteller' => ['except' => ''],
         'filterGemessen' => ['except' => ''],
         'filterExportStatus' => ['except' => ''],
+        'filterAmt' => ['except' => ''],
         'filterStatus' => ['except' => '1'],
         'filterJahr' => ['except' => ''],
     ];
@@ -96,6 +100,7 @@ class AnlagenListe extends Component
             'filterHersteller',
             'filterGemessen',
             'filterExportStatus',
+            'filterAmt',
             'filterStatus',
             'filterJahr',
             'page',
@@ -109,6 +114,7 @@ class AnlagenListe extends Component
                 $this->filterHersteller = $saved['filterHersteller'] ?? '';
                 $this->filterGemessen = $saved['filterGemessen'] ?? '';
                 $this->filterExportStatus = $saved['filterExportStatus'] ?? '';
+                $this->filterAmt = $saved['filterAmt'] ?? '';
                 $this->filterStatus = $saved['filterStatus'] ?? '1';
                 $this->filterJahr = $saved['filterJahr'] ?? date('Y');
                 $this->sortField = $saved['sortField'] ?? 'Feld_i';
@@ -131,6 +137,7 @@ class AnlagenListe extends Component
             'filterHersteller' => $this->filterHersteller,
             'filterGemessen' => $this->filterGemessen,
             'filterExportStatus' => $this->filterExportStatus,
+            'filterAmt' => $this->filterAmt,
             'filterStatus' => $this->filterStatus,
             'filterJahr' => $this->filterJahr,
             'sortField' => $this->sortField,
@@ -153,6 +160,7 @@ class AnlagenListe extends Component
     public function updatingFilterGemessen()     { }
     public function updatingFilterExportStatus() { }
     public function updatingFilterStatus()       { }
+    public function updatingFilterAmt()          { }
 
     public function sortBy($field)
     {
@@ -174,6 +182,7 @@ class AnlagenListe extends Component
         $this->filterHersteller = '';
         $this->filterGemessen = '';
         $this->filterExportStatus = '';
+        $this->filterAmt = '';
         $this->filterStatus = '1';
         $this->filterJahr = date('Y');
         $this->resetPage();
@@ -354,8 +363,9 @@ class AnlagenListe extends Component
         // Letzte Messung dieser Anlage im aktuellen Jahr laden
         $this->letzteMessung = Messung::where('cIM_CODICE', $anlageKodex)
             ->whereRaw("RIGHT(cMIS_DATA, 4) = ?", [$this->filterJahr])
-            ->orderBy('cMIS_DATA', 'desc')
+            ->orderByRaw("STR_TO_DATE(cMIS_DATA, '%d%m%Y') DESC")
             ->orderBy('cMIS_ORA', 'desc')
+            ->orderBy('id', 'desc')
             ->first();
 
         if (!$this->letzteMessung) {
@@ -635,7 +645,77 @@ class AnlagenListe extends Component
             });
         }
 
+        // Amt-Liste "fehlende Messungen"
+        $this->applyAmtFilter($query);
+
         return $query;
+    }
+
+    /**
+     * Filter auf die Amt-Liste "fehlende Messungen" des filterJahr.
+     * Logik identisch zu AmtFehlend::hinweis():
+     *   messen       = auf Liste, keine eigene Messung im Jahr
+     *   export       = auf Liste, gemessen, nichts exportiert
+     *   pruefen      = auf Liste, exportiert, aber nur bis zum Listen-Stand
+     *   nachgereicht = auf Liste, nach dem Listen-Stand exportiert
+     */
+    protected function applyAmtFilter($query): void
+    {
+        if ($this->filterAmt === '' || $this->filterAmt === null) {
+            return;
+        }
+
+        $jahr = (int) $this->filterJahr;
+        $jahrStr = (string) $jahr;
+        $codes = AmtFehlend::where('jahr', $jahr)->pluck('anlagencode')->all();
+        $norm = DB::raw(AmtFehlend::sqlNormalisiert('Feld_a'));
+
+        if ($this->filterAmt === 'nicht') {
+            if (!empty($codes)) {
+                $query->whereNotIn($norm, $codes);
+            }
+            return;
+        }
+
+        // Alle anderen Varianten: nur Anlagen auf der Amt-Liste
+        $query->whereIn($norm, !empty($codes) ? $codes : ['__keine__']);
+
+        $stand = AmtFehlend::where('jahr', $jahr)->value('listen_stand');
+        $standDatum = $stand ? \Carbon\Carbon::parse($stand)->format('Y-m-d') : null;
+
+        $imJahr = fn($q) => $q->whereRaw('RIGHT(cMIS_DATA, 4) = ?', [$jahrStr]);
+
+        switch ($this->filterAmt) {
+            case 'messen':
+                $query->ohneMessungImJahr($jahr);
+                break;
+
+            case 'export':
+                $query->whereHas('messungen', $imJahr)
+                      ->whereDoesntHave('messungen', fn($q) => $imJahr($q)->whereNotNull('exported_at'));
+                break;
+
+            case 'pruefen':
+                $query->whereHas('messungen', fn($q) => $imJahr($q)->whereNotNull('exported_at'));
+                if ($standDatum) {
+                    $query->whereDoesntHave('messungen', fn($q) => $imJahr($q)
+                        ->whereNotNull('exported_at')
+                        ->whereRaw('DATE(exported_at) > ?', [$standDatum]));
+                }
+                break;
+
+            case 'nachgereicht':
+                if ($standDatum) {
+                    $query->whereHas('messungen', fn($q) => $imJahr($q)
+                        ->whereNotNull('exported_at')
+                        ->whereRaw('DATE(exported_at) > ?', [$standDatum]));
+                } else {
+                    $query->whereHas('messungen', fn($q) => $imJahr($q)->whereNotNull('exported_at'));
+                }
+                break;
+
+            // 'fehlt' = alle auf der Liste → keine weitere Einschränkung
+        }
     }
 
     public function getAnlagenProperty()
@@ -673,18 +753,35 @@ class AnlagenListe extends Component
     {
         $jahr = (int) $this->filterJahr;
 
+        // Amt-Liste: wie viele davon sind unsere Anlagen, wie viele noch ohne Messung
+        $amtCodes = AmtFehlend::where('jahr', $jahr)->pluck('anlagencode')->all();
+        $amtFehlend = null;
+        $amtMessen = null;
+        if (!empty($amtCodes)) {
+            $norm = DB::raw(AmtFehlend::sqlNormalisiert('Feld_a'));
+            $amtFehlend = Impianto::whereIn($norm, $amtCodes)->count();
+            $amtMessen = Impianto::whereIn($norm, $amtCodes)->ohneMessungImJahr($jahr)->count();
+        }
+
         return [
             'total' => Impianto::count(),
             'mitMessung' => Impianto::mitMessungImJahr($jahr)->count(),
             'ohneMessung' => Impianto::ohneMessungImJahr($jahr)->count(),
+            'amtListe' => count($amtCodes),     // Einträge in der Amt-Liste
+            'amtFehlend' => $amtFehlend,        // davon bei uns als Anlage vorhanden
+            'amtMessen' => $amtMessen,          // davon noch ohne Messung im Jahr
         ];
     }
 
     public function render()
     {
+        $jahr = (int) $this->filterJahr;
+
         return view('livewire.messungen.anlagen-liste', [
             'anlagen' => $this->anlagen,
             'statistik' => $this->statistik,
+            'amtMap' => AmtFehlend::mapFuerJahr($jahr),       // Key = normalisierter Kodex
+            'amtInfo' => AmtFehlend::listenInfo($jahr),
             'brennstoffe' => self::BRENNSTOFFE,
             'formErrors' => $this->formErrors,
         ]);
