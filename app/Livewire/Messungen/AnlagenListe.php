@@ -1,4 +1,5 @@
 <?php
+// app/Livewire/Messungen/AnlagenListe.php
 
 namespace App\Livewire\Messungen;
 
@@ -451,11 +452,13 @@ class AnlagenListe extends Component
         
         // Validierung (Livewire-required-Check + Amt-Validierung)
         $this->validate([
-            'messung.cMIS_STADIO' => 'required',
+            'messung.cMIS_STADIO' => 'required|integer|min:1',
             'messung.cMIS_DATA2' => 'required',
             'messung.cMIS_COMBUSTIBILE' => 'required',
         ], [
             'messung.cMIS_STADIO.required' => 'Stadio ist erforderlich.',
+            'messung.cMIS_STADIO.min' => 'Stadio muss mindestens 1 sein (Stadio 0 wird vom Land nicht gelesen).',
+            'messung.cMIS_STADIO.integer' => 'Stadio muss eine ganze Zahl sein.',
             'messung.cMIS_DATA2.required' => 'Datum ist erforderlich.',
             'messung.cMIS_COMBUSTIBILE.required' => 'Brennstoff ist erforderlich.',
         ]);
@@ -542,12 +545,14 @@ class AnlagenListe extends Component
 
             // Update wenn bestehende Messung, sonst Create
             if ($this->letzteMessung) {
-                $this->letzteMessung->update($data);
+                $gespeichert = $this->letzteMessung;
+                $gespeichert->update($data);
                 $message = 'Messung wurde aktualisiert.';
             } else {
-                Messung::create($data);
+                $gespeichert = Messung::create($data);
                 $message = 'Messung wurde erstellt.';
             }
+            $message = trim($message . ' ' . $gespeichert->speicherHinweis());
 
             $this->closeMessungModal();
             session()->flash('success', $message);

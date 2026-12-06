@@ -581,6 +581,13 @@
                                     </div>
                                 </div>
                             @endif
+                            @if($editExportiertAm)
+                                <div class="alert alert-info py-2 mb-2 small" role="alert">
+                                    <i class="bi bi-envelope-check"></i>
+                                    Diese Messung wurde am <strong>{{ $editExportiertAm }}</strong> ans Amt exportiert.
+                                    Wenn du etwas änderst, wird sie beim nächsten Amt-Export <strong>erneut übermittelt</strong>.
+                                </div>
+                            @endif
                             @if($modalError)
                                 <div class="alert alert-danger py-2 mb-2" role="alert">
                                     <i class="bi bi-x-circle"></i> {{ $modalError }}

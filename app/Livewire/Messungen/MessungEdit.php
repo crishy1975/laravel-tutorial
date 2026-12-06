@@ -1,4 +1,5 @@
 <?php
+// app/Livewire/Messungen/MessungEdit.php
 
 namespace App\Livewire\Messungen;
 
@@ -41,11 +42,15 @@ class MessungEdit extends Component
     public $grenzwertDetails = [];
     public $anlageInfo = null;
 
+    protected $messages = [
+        'cMIS_STADIO.min' => 'Stadio muss mindestens 1 sein (Stadio 0 wird vom Land nicht gelesen).',
+    ];
+
     protected $rules = [
         'cIM_CODICE' => 'required|string|max:16',
         'cIM_NAME' => 'nullable|string|max:255',
         'cMIS_TIPO' => 'required|string|max:3',
-        'cMIS_STADIO' => 'required|string|max:2',
+        'cMIS_STADIO' => 'required|integer|min:1|max:99',
         'datum' => 'required|date',
         'uhrzeit' => 'required',
         'cMIS_COMBUSTIBILE' => 'required|string',
@@ -287,7 +292,9 @@ class MessungEdit extends Component
                 return;
             }
 
-            session()->flash('success', $this->isNew ? 'Messung wurde erstellt.' : 'Messung wurde aktualisiert.');
+            session()->flash('success', trim(
+                ($this->isNew ? 'Messung wurde erstellt.' : 'Messung wurde aktualisiert.') . ' ' . $messung->speicherHinweis()
+            ));
             return redirect()->route('messungen.index');
 
         } catch (\Illuminate\Database\QueryException $e) {

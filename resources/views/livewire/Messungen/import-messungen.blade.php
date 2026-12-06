@@ -82,7 +82,7 @@
                         <div class="form-check form-check-inline">
                             <input class="form-check-input" type="checkbox" wire:model="skipInvalidKodex" id="skipInvalidKodex">
                             <label class="form-check-label small" for="skipInvalidKodex">
-                                Ungültige Kodexe (&gt;6 Zeichen) überspringen
+                                Ungültige Kodexe (&gt;16 Zeichen) überspringen
                             </label>
                         </div>
                     </div>
@@ -109,6 +109,23 @@
         </div>
     @endif
 
+    {{-- Hinweise (Korrekturen) --}}
+    @if(count($importHinweise) > 0)
+        <div class="alert alert-warning py-2" role="alert">
+            <h6 class="alert-heading mb-2">
+                <i class="bi bi-exclamation-triangle"></i> Achtung – mögliches doppeltes Stadio 1
+            </h6>
+            <p class="small mb-1">
+                Stadio 0 aus dem Messgerät wird auf Stadio 1 gesetzt. Bei diesen Messungen gibt es am selben Tag aber bereits ein Stadio 1:
+            </p>
+            <div style="max-height: 200px; overflow-y: auto;">
+                @foreach($importHinweise as $hinweis)
+                    <div class="small text-danger fw-semibold">{{ $hinweis }}</div>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     {{-- Vorschau --}}
     @if($showPreview && count($preview) > 0)
         <div class="card shadow-sm mb-3">
@@ -123,6 +140,7 @@
                         <tr>
                             <th>Kodex</th>
                             <th>Datum</th>
+                            <th class="text-center">Stadio</th>
                             <th>Brennstoff</th>
                             <th class="text-end">O₂ %</th>
                             <th class="text-end">CO₂ %</th>
@@ -143,6 +161,7 @@
                                     @endif
                                 </td>
                                 <td>{{ $row['cMIS_DATA2'] ?? '-' }}</td>
+                                <td class="text-center">{{ $row['cMIS_STADIO'] }}</td>
                                 <td>
                                     <span class="badge bg-secondary">{{ $row['cMIS_COMBUSTIBILE_P'] }}</span>
                                 </td>
@@ -251,7 +270,8 @@
                 <hr class="my-2">
                 <p class="mb-1"><i class="bi bi-dot"></i> Bereits vorhandene Messungen (gleicher Kodex + Datum + Uhrzeit) werden übersprungen</p>
                 <p class="mb-1"><i class="bi bi-dot"></i> Das Ergebnis (positiv/negativ) wird automatisch anhand der Grenzwerte berechnet</p>
-                <p class="mb-0"><i class="bi bi-dot"></i> Messungen werden auch importiert, wenn die Anlage nicht in der DB existiert</p>
+                <p class="mb-1"><i class="bi bi-dot"></i> Messungen werden auch importiert, wenn die Anlage nicht in der DB existiert</p>
+                <p class="mb-0"><i class="bi bi-dot"></i> Stadio 0 aus dem Messgerät wird automatisch auf Stadio 1 gesetzt (Hinweis nur, wenn am selben Tag bereits ein Stadio 1 existiert)</p>
             </div>
         </div>
     </div>
