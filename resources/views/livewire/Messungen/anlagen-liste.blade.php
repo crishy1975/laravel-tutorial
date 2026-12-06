@@ -49,12 +49,16 @@
                 <i class="bi bi-envelope-arrow-down"></i>
                 <span class="d-none d-sm-inline">Amt-Import</span>
             </a>
+            <a href="{{ route('messungen.amt-fehlende') }}" class="btn btn-outline-danger" title="Liste fehlender Messungen vom Amt einlesen">
+                <i class="bi bi-list-check"></i>
+                <span class="d-none d-sm-inline">Amt fehlende</span>
+            </a>
         </div>
     </div>
 
     {{-- Statistik-Karten --}}
     <div class="row g-2 mb-3">
-        <div class="col-4 col-md-4">
+        <div class="col-6 col-md-3">
             <div class="card border-primary h-100 stat-card">
                 <div class="card-body text-center py-2">
                     <div class="stat-number text-primary">{{ $statistik['total'] }}</div>
@@ -62,7 +66,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-4 col-md-4">
+        <div class="col-6 col-md-3">
             <div class="card border-success h-100 stat-card cursor-pointer"
                  wire:click="$set('filterGemessen', '1')" role="button">
                 <div class="card-body text-center py-2">
@@ -72,7 +76,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-4 col-md-4">
+        <div class="col-6 col-md-3">
             <div class="card border-danger h-100 stat-card cursor-pointer"
                  wire:click="$set('filterGemessen', '0')" role="button">
                 <div class="card-body text-center py-2">
@@ -81,6 +85,31 @@
                     <div class="stat-label d-sm-none">Ohne</div>
                 </div>
             </div>
+        </div>
+        <div class="col-6 col-md-3">
+            @if($amtInfo)
+                <div class="card border-dark h-100 stat-card cursor-pointer"
+                     wire:click="$set('filterAmt', 'fehlt')" role="button"
+                     title="Amt-Liste Stand {{ $amtInfo['stand']?->format('d.m.Y') ?? '—' }}: {{ $statistik['amtListe'] }} Einträge, davon {{ $statistik['amtFehlend'] }} als Anlage bei uns vorhanden">
+                    <div class="card-body text-center py-2">
+                        <div class="stat-number text-dark">
+                            {{ $statistik['amtFehlend'] }}
+                            @if($statistik['amtMessen'])
+                                <small class="fs-6 text-danger" title="davon noch ohne Messung">({{ $statistik['amtMessen'] }} messen)</small>
+                            @endif
+                        </div>
+                        <div class="stat-label d-none d-sm-block">Fehlt laut Amt · Stand {{ $amtInfo['stand']?->format('d.m.') ?? '—' }}</div>
+                        <div class="stat-label d-sm-none">Amt fehlt</div>
+                    </div>
+                </div>
+            @else
+                <a href="{{ route('messungen.amt-fehlende') }}" class="card border-secondary h-100 stat-card text-decoration-none">
+                    <div class="card-body text-center py-2">
+                        <div class="stat-number text-muted"><i class="bi bi-upload"></i></div>
+                        <div class="stat-label text-muted">Amt-Liste {{ $filterJahr }} laden</div>
+                    </div>
+                </a>
+            @endif
         </div>
     </div>
 
@@ -91,7 +120,7 @@
             <h6 class="mb-0">
                 <i class="bi bi-funnel"></i> Filter
                 @php
-                    $activeFilters = collect([$filterKodex, $filterBeschreibung, $filterOrt, $filterStrasse, $filterHersteller, $filterGemessen, $filterExportStatus])->filter()->count();
+                    $activeFilters = collect([$filterKodex, $filterBeschreibung, $filterOrt, $filterStrasse, $filterHersteller, $filterGemessen, $filterExportStatus, $filterAmt])->filter()->count();
                     // Status nur als "aktiv" zählen wenn vom Default ('1' = Aktiv) abweicht
                     if ($filterStatus !== '1') {
                         $activeFilters++;
@@ -140,6 +169,18 @@
                             <option value="">Alle</option>
                             <option value="1">Exportiert</option>
                             <option value="0">Nicht exp.</option>
+                        </select>
+                    </div>
+                    <div class="col-4 col-md-1">
+                        <label class="form-label small mb-1" title="Liste fehlender Messungen vom Amt">Amt-Liste</label>
+                        <select wire:model="filterAmt" class="form-select form-select-sm" @if(!$amtInfo) title="Für {{ $filterJahr }} keine Amt-Liste geladen" @endif>
+                            <option value="">Alle</option>
+                            <option value="fehlt">Fehlt laut Amt</option>
+                            <option value="messen">→ noch messen</option>
+                            <option value="export">→ exportieren</option>
+                            <option value="pruefen">→ prüfen</option>
+                            <option value="nachgereicht">→ nachgereicht</option>
+                            <option value="nicht">Nicht auf Liste</option>
                         </select>
                     </div>
                     <div class="col-4 col-md-1">
@@ -255,6 +296,7 @@
                             </th>
                             <th style="width: 80px;" class="text-center">Messung</th>
                             <th style="width: 70px;" class="text-center">Export</th>
+                            <th style="width: 110px;" class="text-center">Amt</th>
                             <th wire:click="sortBy('Feld_y')">
                                 Hersteller
                                 @if($sortField === 'Feld_y')
@@ -269,7 +311,11 @@
                     <tbody>
                         @foreach($anlagen as $anlage)
                             @php 
-                                $letzteMessung = $anlage->messungenHeuer()->orderBy('cMIS_DATA', 'desc')->orderBy('cMIS_ORA', 'desc')->first();
+                                $letzteMessung = $anlage->messungenHeuer()
+                                    ->orderByRaw("STR_TO_DATE(cMIS_DATA, '%d%m%Y') DESC")
+                                    ->orderBy('cMIS_ORA', 'desc')
+                                    ->orderBy('id', 'desc')
+                                    ->first();
                                 $hatMessung = $letzteMessung !== null;
                                 $istNegativ = $hatMessung && $letzteMessung->strEsito === '0';
                                 // Export-Status: irgendeine Messung im Jahr wurde ans Amt geschickt (konsistent zum Filter)
@@ -279,6 +325,12 @@
                                     ->first();
                                 $istExportiert = $letzteExportierteMessung !== null;
                                 $kodexStr = (string) $anlage->Feld_a;
+                                // Amt-Liste "fehlende Messungen"
+                                $amtHinweis = \App\Models\AmtFehlend::hinweis(
+                                    $amtMap->get(\App\Models\AmtFehlend::normalisiereCode($anlage->Feld_a)),
+                                    $letzteMessung,
+                                    $letzteExportierteMessung
+                                );
                             @endphp
                             <tr class="{{ $istNegativ ? 'table-danger' : (!$hatMessung ? 'table-warning' : '') }}">
                                 <td class="text-center">
@@ -325,6 +377,13 @@
                                         <span class="text-muted small">—</span>
                                     @endif
                                 </td>
+                                <td class="text-center">
+                                    @if($amtHinweis)
+                                        <span class="badge {{ $amtHinweis['klasse'] }}" title="{{ $amtHinweis['text'] }}" data-bs-toggle="tooltip">
+                                            <i class="bi {{ $amtHinweis['icon'] }}"></i> {{ $amtHinweis['kurz'] }}
+                                        </span>
+                                    @endif
+                                </td>
                                 <td>{{ $anlage->Feld_y }}</td>
                                 <td class="text-center">{{ $anlage->Feld_z }}</td>
                                 <td class="text-center">{{ $anlage->Feld_ab }}</td>
@@ -360,14 +419,25 @@
             <div class="d-lg-none">
                 @foreach($anlagen as $anlage)
                     @php 
-                        $letzteMessung = $anlage->messungenHeuer()->orderBy('cMIS_DATA', 'desc')->orderBy('cMIS_ORA', 'desc')->first();
+                        $letzteMessung = $anlage->messungenHeuer()
+                            ->orderByRaw("STR_TO_DATE(cMIS_DATA, '%d%m%Y') DESC")
+                            ->orderBy('cMIS_ORA', 'desc')
+                            ->orderBy('id', 'desc')
+                            ->first();
                         $hatMessung = $letzteMessung !== null;
                         $istNegativ = $hatMessung && $letzteMessung->strEsito === '0';
                         // Export-Status: irgendeine Messung im Jahr wurde ans Amt geschickt (konsistent zum Filter)
-                        $istExportiert = $anlage->messungenHeuer()
+                        $letzteExportierteMessung = $anlage->messungenHeuer()
                             ->whereNotNull('exported_at')
-                            ->exists();
+                            ->orderBy('exported_at', 'desc')
+                            ->first();
+                        $istExportiert = $letzteExportierteMessung !== null;
                         $kodexStr = (string) $anlage->Feld_a;
+                        $amtHinweis = \App\Models\AmtFehlend::hinweis(
+                            $amtMap->get(\App\Models\AmtFehlend::normalisiereCode($anlage->Feld_a)),
+                            $letzteMessung,
+                            $letzteExportierteMessung
+                        );
                     @endphp
                     <div class="anlage-card border-bottom {{ $istNegativ ? 'bg-danger bg-opacity-10' : (!$hatMessung ? 'bg-warning bg-opacity-10' : '') }}">
                         <div class="p-2">
@@ -390,6 +460,11 @@
                                     </a>
                                 </div>
                                 <div class="flex-shrink-0 d-flex gap-1">
+                                    @if($amtHinweis)
+                                        <span class="badge {{ $amtHinweis['klasse'] }}" title="{{ $amtHinweis['text'] }}">
+                                            <i class="bi {{ $amtHinweis['icon'] }}"></i> {{ $amtHinweis['kurz'] }}
+                                        </span>
+                                    @endif
                                     @if($hatMessung && $istExportiert)
                                         <span class="badge bg-success" title="Exportiert">
                                             <i class="bi bi-envelope-check"></i>
@@ -415,6 +490,13 @@
                                 {{ $anlage->Feld_m }} {{ $anlage->Feld_n }}{{ ($anlage->Feld_m && $anlage->Feld_i) ? ',' : '' }}
                                 {{ $anlage->Feld_i }}
                             </div>
+
+                            {{-- Amt-Hinweis als Text (Tooltips gehen auf Touch nicht) --}}
+                            @if($amtHinweis)
+                                <div class="small mb-1 ps-4 {{ in_array($amtHinweis['typ'], ['messen','pruefen']) ? 'text-danger' : 'text-muted' }}">
+                                    <i class="bi {{ $amtHinweis['icon'] }}"></i> {{ $amtHinweis['text'] }}
+                                </div>
+                            @endif
 
                             {{-- Zeile 3: Hersteller/Baujahr + Aktionen --}}
                             <div class="d-flex justify-content-between align-items-center ps-4">
