@@ -111,6 +111,9 @@ Route::prefix('messungen')->name('messungen.')->middleware('auth')->group(functi
     // Amt-Import (Fix-Width-Datei)
     Route::get('/amt-import', \App\Livewire\Messungen\AmtImport::class)->name('amt-import');
 
+    // Amt-Liste "fehlende Messungen" (XLS vom Amt)
+    Route::get('/amt-fehlende', \App\Livewire\Messungen\AmtFehlendeImport::class)->name('amt-fehlende');
+
 
     // Anlagen
     Route::get('/anlagen', AnlagenListe::class)->name('anlagen.index');
