@@ -1,9 +1,10 @@
 <?php
+// Pfad: app/Http/Controllers/ExtractMessungController.php
 
 namespace App\Http\Controllers;
 
+use App\Services\ClaudeService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class ExtractMessungController extends Controller
@@ -144,16 +145,14 @@ Wichtig:
 Antworte NUR mit dem JSON, kein anderer Text.';
     }
 
-    public function extract(Request $request)
+    public function extract(Request $request, ClaudeService $claude)
     {
         $request->validate([
             'image' => 'required|string',
             'source' => 'sometimes|string|in:display,protokoll,auto',
         ]);
 
-        $apiKey = config('services.anthropic.api_key');
-        
-        if (!$apiKey) {
+        if (!$claude->hasApiKey()) {
             return response()->json([
                 'success' => false,
                 'error' => 'API-Key nicht konfiguriert'
@@ -161,114 +160,62 @@ Antworte NUR mit dem JSON, kein anderer Text.';
         }
 
         try {
-            // Media-Type aus Base64-Daten erkennen
-            $mediaType = 'image/jpeg';
-            if (str_starts_with($request->image, '/9j/')) {
-                $mediaType = 'image/jpeg';
-            } elseif (str_starts_with($request->image, 'iVBOR')) {
-                $mediaType = 'image/png';
-            } elseif (str_starts_with($request->image, 'R0lG')) {
-                $mediaType = 'image/gif';
-            } elseif (str_starts_with($request->image, 'UklG')) {
-                $mediaType = 'image/webp';
-            }
-
             $source = $request->input('source', 'auto');
 
             // Bei "auto" erst erkennen was es ist
             if ($source === 'auto') {
-                $source = $this->detectSource($request->image, $mediaType, $apiKey);
+                $source = $this->detectSource($request->image, $claude);
             }
 
             // Prompt basierend auf Quelle wählen
-            $prompt = $source === 'protokoll' 
-                ? $this->getProtokollPrompt() 
+            $prompt = $source === 'protokoll'
+                ? $this->getProtokollPrompt()
                 : $this->getDisplayPrompt();
 
-            $response = Http::withHeaders([
-                'x-api-key' => $apiKey,
-                'anthropic-version' => '2023-06-01',
-                'Content-Type' => 'application/json',
-            ])->timeout(60)->post('https://api.anthropic.com/v1/messages', [
-                'model' => 'claude-sonnet-4-5',
-                'max_tokens' => 800,
-                'messages' => [
-                    [
-                        'role' => 'user',
-                        'content' => [
-                            [
-                                'type' => 'image',
-                                'source' => [
-                                    'type' => 'base64',
-                                    'media_type' => $mediaType,
-                                    'data' => $request->image,
-                                ],
-                            ],
-                            [
-                                'type' => 'text',
-                                'text' => $prompt,
-                            ],
-                        ],
-                    ],
-                ],
-            ]);
+            // Modellwahl, Wiederholung bei 404 und Fehler-Logging macht der ClaudeService
+            $content = trim($claude->vision($request->image, $prompt, 800, 60));
 
-            if ($response->successful()) {
-                $content = $response->json('content.0.text');
-                
-                // JSON aus der Antwort extrahieren
-                $content = trim($content);
-                if (preg_match('/\{[\s\S]*\}/', $content, $matches)) {
-                    $content = $matches[0];
-                }
-                
-                $data = json_decode($content, true);
-                
-                if ($data) {
-                    // Jahr korrigieren wenn nur 2-stellig
-                    if (isset($data['datum'])) {
-                        $data['datum'] = preg_replace('/\.(\d{2})$/', '.20$1', $data['datum']);
-
-                        // Plausibilitätscheck: Jahr muss innerhalb ±1 vom aktuellen Jahr liegen.
-                        // Das Display zeigt immer ein Jahr nahe der Gegenwart — wenn das Modell
-                        // z.B. "26" als "2028" halluziniert, korrigieren wir auf plausibles Jahr.
-                        if (preg_match('/^(\d{2})\.(\d{2})\.(\d{4})$/', $data['datum'], $dm)) {
-                            $jahr = (int) $dm[3];
-                            $aktuellesJahr = (int) date('Y');
-                            if ($jahr < $aktuellesJahr - 1 || $jahr > $aktuellesJahr + 1) {
-                                // Unplausibel → auf aktuelles Jahr korrigieren und warnen
-                                Log::warning('Extract Messung: unplausibles Jahr erkannt, korrigiert', [
-                                    'erkannt' => $data['datum'],
-                                    'korrigiert_auf' => $aktuellesJahr,
-                                ]);
-                                $data['datum'] = $dm[1] . '.' . $dm[2] . '.' . $aktuellesJahr;
-                                $data['_warn_datum_korrigiert'] = true;
-                            }
-                        }
-                    }
-                    
-                    return response()->json(array_merge(['success' => true], $data));
-                }
-                
-                return response()->json([
-                    'success' => false,
-                    'error' => 'Konnte Werte nicht extrahieren'
-                ]);
+            // JSON aus der Antwort extrahieren
+            if (preg_match('/\{[\s\S]*\}/', $content, $matches)) {
+                $content = $matches[0];
             }
 
-            Log::error('Anthropic API Error', [
-                'status' => $response->status(),
-                'body' => $response->body()
-            ]);
+            $data = json_decode($content, true);
+
+            if ($data) {
+                // Jahr korrigieren wenn nur 2-stellig
+                if (isset($data['datum'])) {
+                    $data['datum'] = preg_replace('/\.(\d{2})$/', '.20$1', $data['datum']);
+
+                    // Plausibilitätscheck: Jahr muss innerhalb ±1 vom aktuellen Jahr liegen.
+                    // Das Display zeigt immer ein Jahr nahe der Gegenwart — wenn das Modell
+                    // z.B. "26" als "2028" halluziniert, korrigieren wir auf plausibles Jahr.
+                    if (preg_match('/^(\d{2})\.(\d{2})\.(\d{4})$/', $data['datum'], $dm)) {
+                        $jahr = (int) $dm[3];
+                        $aktuellesJahr = (int) date('Y');
+                        if ($jahr < $aktuellesJahr - 1 || $jahr > $aktuellesJahr + 1) {
+                            // Unplausibel → auf aktuelles Jahr korrigieren und warnen
+                            Log::warning('Extract Messung: unplausibles Jahr erkannt, korrigiert', [
+                                'erkannt' => $data['datum'],
+                                'korrigiert_auf' => $aktuellesJahr,
+                            ]);
+                            $data['datum'] = $dm[1] . '.' . $dm[2] . '.' . $aktuellesJahr;
+                            $data['_warn_datum_korrigiert'] = true;
+                        }
+                    }
+                }
+
+                return response()->json(array_merge(['success' => true], $data));
+            }
 
             return response()->json([
                 'success' => false,
-                'error' => 'API-Fehler: ' . $response->status()
+                'error' => 'Konnte Werte nicht extrahieren'
             ]);
 
         } catch (\Exception $e) {
             Log::error('Extract Messung Error', ['error' => $e->getMessage()]);
-            
+
             return response()->json([
                 'success' => false,
                 'error' => $e->getMessage()
@@ -279,42 +226,18 @@ Antworte NUR mit dem JSON, kein anderer Text.';
     /**
      * Erkennt automatisch ob es ein Display-Foto oder ein Protokoll ist
      */
-    private function detectSource(string $imageData, string $mediaType, string $apiKey): string
+    private function detectSource(string $imageData, ClaudeService $claude): string
     {
         try {
-            $response = Http::withHeaders([
-                'x-api-key' => $apiKey,
-                'anthropic-version' => '2023-06-01',
-                'Content-Type' => 'application/json',
-            ])->timeout(30)->post('https://api.anthropic.com/v1/messages', [
-                'model' => 'claude-sonnet-4-5',
-                'max_tokens' => 20,
-                'messages' => [
-                    [
-                        'role' => 'user',
-                        'content' => [
-                            [
-                                'type' => 'image',
-                                'source' => [
-                                    'type' => 'base64',
-                                    'media_type' => $mediaType,
-                                    'data' => $imageData,
-                                ],
-                            ],
-                            [
-                                'type' => 'text',
-                                'text' => 'Ist dieses Bild ein digitales Messgerät-Display oder ein Papier-Formular/Protokoll? Antworte NUR mit einem Wort: "display" oder "protokoll"',
-                            ],
-                        ],
-                    ],
-                ],
-            ]);
+            $answer = strtolower(trim($claude->vision(
+                $imageData,
+                'Ist dieses Bild ein digitales Messgerät-Display oder ein Papier-Formular/Protokoll? Antworte NUR mit einem Wort: "display" oder "protokoll"',
+                20,
+                30
+            )));
 
-            if ($response->successful()) {
-                $answer = strtolower(trim($response->json('content.0.text')));
-                if (str_contains($answer, 'protokoll') || str_contains($answer, 'papier') || str_contains($answer, 'formular')) {
-                    return 'protokoll';
-                }
+            if (str_contains($answer, 'protokoll') || str_contains($answer, 'papier') || str_contains($answer, 'formular')) {
+                return 'protokoll';
             }
         } catch (\Exception $e) {
             Log::warning('Auto-detect source failed, defaulting to display', ['error' => $e->getMessage()]);
