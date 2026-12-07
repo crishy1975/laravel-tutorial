@@ -1,4 +1,5 @@
 <?php
+// Pfad: config/services.php
 
 return [
 
@@ -38,6 +39,11 @@ return [
 
     'anthropic' => [
         'api_key' => env('ANTHROPIC_API_KEY'),
+        // Leer lassen = neuestes Modell der Familie automatisch wählen
+        'model'          => env('ANTHROPIC_MODEL'),
+        'model_family'   => env('ANTHROPIC_MODEL_FAMILY', 'sonnet'),
+        // Nur wenn die Modellliste nicht erreichbar ist
+        'fallback_model' => env('ANTHROPIC_FALLBACK_MODEL', 'claude-sonnet-5-5'),
     ],
 
 
