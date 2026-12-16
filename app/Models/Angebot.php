@@ -1,4 +1,5 @@
 <?php
+// app/Models/Angebot.php
 
 namespace App\Models;
 
@@ -40,6 +41,9 @@ class Angebot extends Model
         'titel',
         'datum',
         'gueltig_bis',
+        'laufzeit_jahre',
+        'start_jahr',
+        'jaehrliche_erhoehung',
         'netto_summe',
         'mwst_satz',
         'mwst_betrag',
@@ -64,6 +68,9 @@ class Angebot extends Model
         'mwst_satz'       => 'decimal:2',
         'mwst_betrag'     => 'decimal:2',
         'brutto_summe'    => 'decimal:2',
+        'laufzeit_jahre'  => 'integer',
+        'start_jahr'      => 'integer',
+        'jaehrliche_erhoehung' => 'decimal:2',
     ];
 
     protected $appends = ['angebotsnummer', 'status_badge'];
@@ -202,6 +209,74 @@ class Angebot extends Model
     }
 
     // ═══════════════════════════════════════════════════════════
+    // MEHRJAHRES-ANGEBOT
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * Laeuft das Angebot ueber mehr als ein Jahr?
+     */
+    public function getIstMehrjaehrigAttribute(): bool
+    {
+        return ($this->laufzeit_jahre ?? 1) > 1 && $this->start_jahr;
+    }
+
+    /**
+     * Liste der Leistungsjahre, z.B. [2027, 2028, 2029]
+     */
+    public function getLeistungsjahreAttribute(): array
+    {
+        if (!$this->ist_mehrjaehrig) {
+            return [];
+        }
+        return range($this->start_jahr, $this->start_jahr + $this->laufzeit_jahre - 1);
+    }
+
+    /**
+     * Zeitraum als Text, z.B. "2027-2029"
+     */
+    public function getLaufzeitTextAttribute(): string
+    {
+        if (!$this->ist_mehrjaehrig) {
+            return '';
+        }
+        return $this->start_jahr . '-' . ($this->start_jahr + $this->laufzeit_jahre - 1);
+    }
+
+    /**
+     * Positionen gruppiert nach Leistungsjahr.
+     * Positionen ohne Jahr landen unter dem Schluessel '' (allgemein).
+     */
+    public function positionenNachJahr()
+    {
+        return $this->positionen
+            ->sortBy([['leistungsjahr', 'asc'], ['position', 'asc']])
+            ->groupBy(fn ($p) => $p->leistungsjahr ?? '');
+    }
+
+    /**
+     * Netto-Summe eines Leistungsjahres
+     */
+    public function summeJahr(?int $jahr): float
+    {
+        return (float) $this->positionen
+            ->filter(fn ($p) => (int) $p->leistungsjahr === (int) $jahr)
+            ->sum('gesamtpreis');
+    }
+
+    /**
+     * Standard-Leistungsjahr fuer die Umwandlung in eine Rechnung:
+     * aktuelles Jahr, falls in der Laufzeit, sonst das erste Jahr.
+     */
+    public function standardLeistungsjahr(): ?int
+    {
+        if (!$this->ist_mehrjaehrig) {
+            return null;
+        }
+        $jetzt = now()->year;
+        return in_array($jetzt, $this->leistungsjahre) ? $jetzt : $this->start_jahr;
+    }
+
+    // ═══════════════════════════════════════════════════════════
     // NUMMERNVERGABE
     // ═══════════════════════════════════════════════════════════
 
@@ -232,9 +307,19 @@ class Angebot extends Model
      *   - datum: Angebotsdatum
      *   - gueltig_bis: Gültigkeitsdatum
      *   - mit_aufschlag: bool (Standard: true) - Preisaufschlag anwenden?
+     *   - laufzeit_jahre: int (Standard: 1) - Angebot ueber X Jahre
+     *   - start_jahr: int (Standard: aktuelles Jahr) - erstes Leistungsjahr
+     *   - jaehrliche_erhoehung: float % (Standard: 0) - Erhoehung ab dem 2. Jahr, kumulativ
      *   - einleitung, bemerkung_kunde, bemerkung_intern: Texte
      */
     public static function createFromGebaeude(Gebaeude $gebaeude, array $overrides = []): self
+    {
+        return DB::transaction(function () use ($gebaeude, $overrides) {
+            return static::erstelleAusGebaeude($gebaeude, $overrides);
+        });
+    }
+
+    protected static function erstelleAusGebaeude(Gebaeude $gebaeude, array $overrides): self
     {
         $gebaeude->load(['rechnungsempfaenger', 'postadresse', 'aktiveArtikel', 'fatturaProfile']);
         
@@ -242,8 +327,15 @@ class Angebot extends Model
         $postadresse = $gebaeude->postadresse;
         $jahr = now()->year;
         
-        // NEU: Aufschlag-Option auslesen (Standard: true = mit Aufschlag)
+        // Aufschlag-Option auslesen (Standard: true = mit Aufschlag)
         $mitAufschlag = $overrides['mit_aufschlag'] ?? true;
+
+        // Mehrjahres-Optionen
+        $laufzeit = max(1, min(10, (int) ($overrides['laufzeit_jahre'] ?? 1)));
+        $startJahr = (int) ($overrides['start_jahr'] ?? $jahr) ?: $jahr;
+        $erhoehung = max(0, (float) ($overrides['jaehrliche_erhoehung'] ?? 0));
+        $mehrjaehrig = $laufzeit > 1;
+        $endJahr = $startJahr + $laufzeit - 1;
 
         // Angebot erstellen
         $angebot = new static();
@@ -252,13 +344,21 @@ class Angebot extends Model
         $angebot->gebaeude_id = $gebaeude->id;
         $angebot->adresse_id = $empfaenger?->id;
         $angebot->fattura_profile_id = $gebaeude->fattura_profile_id;
+
+        $angebot->laufzeit_jahre = $laufzeit;
+        $angebot->start_jahr = $mehrjaehrig ? $startJahr : null;
+        $angebot->jaehrliche_erhoehung = $mehrjaehrig ? $erhoehung : 0;
         
         // Datum
         $angebot->datum = $overrides['datum'] ?? now();
         $angebot->gueltig_bis = $overrides['gueltig_bis'] ?? now()->addDays(30);
         
         // Titel
-        $angebot->titel = $overrides['titel'] ?? 'Angebot fuer ' . ($gebaeude->gebaeude_name ?: $gebaeude->codex);
+        $standardTitel = 'Angebot fuer ' . ($gebaeude->gebaeude_name ?: $gebaeude->codex);
+        if ($mehrjaehrig) {
+            $standardTitel .= ' (' . $startJahr . '-' . $endJahr . ')';
+        }
+        $angebot->titel = $overrides['titel'] ?? $standardTitel;
         
         // MwSt aus Fattura-Profil
         $mwstSatz = $gebaeude->fatturaProfile?->mwst_satz ?? 22.00;
@@ -298,27 +398,25 @@ class Angebot extends Model
         $angebot->status = 'entwurf';
         $angebot->save();
         
-        // Positionen aus aktiven Artikeln erstellen
-        $nettoSumme = 0;
-        $position = 1;
-        $jahr = now()->year;
+        // 1) Preise fuer das erste Leistungsjahr berechnen (wie bisher)
+        $preisJahr = $startJahr;
         $aufschlagAngewendet = false;
+        $basisPositionen = [];
         
         foreach ($gebaeude->aktiveArtikel as $artikel) {
             $basisPreis = (float) $artikel->einzelpreis;
             
-            // Preis berechnen - mit oder ohne Aufschlag
             if ($mitAufschlag) {
                 // Falls preis_gueltig_ab existiert: kumulative Berechnung
-                // Sonst: einfacher Aufschlag für aktuelles Jahr
+                // Sonst: einfacher Aufschlag für das Jahr
                 if (!empty($artikel->preis_gueltig_ab)) {
                     $einzelpreis = $gebaeude->berechnePreisMitKumulativerErhoehung(
                         $basisPreis,
                         $artikel->preis_gueltig_ab,
-                        $jahr
+                        $preisJahr
                     );
                 } else {
-                    $einzelpreis = $gebaeude->berechnePreisMitAufschlag($basisPreis, $jahr);
+                    $einzelpreis = $gebaeude->berechnePreisMitAufschlag($basisPreis, $preisJahr);
                 }
                 
                 if ($einzelpreis != $basisPreis) {
@@ -328,21 +426,35 @@ class Angebot extends Model
                 // OHNE Aufschlag: Originalpreis verwenden
                 $einzelpreis = $basisPreis;
             }
-            
-            $anzahl = (float) $artikel->anzahl;
-            $gesamtpreis = round($einzelpreis * $anzahl, 2);
-            
-            $angebot->positionen()->create([
-                'artikel_gebaeude_id' => $artikel->id,
-                'position'            => $position++,
-                'beschreibung'        => $artikel->beschreibung,
-                'anzahl'              => $anzahl,
-                'einheit'             => 'Stueck',
-                'einzelpreis'         => $einzelpreis,
-                'gesamtpreis'         => $gesamtpreis,
-            ]);
-            
-            $nettoSumme += $gesamtpreis;
+
+            $basisPositionen[] = [
+                'artikel'     => $artikel,
+                'einzelpreis' => (float) $einzelpreis,
+                'anzahl'      => (float) $artikel->anzahl,
+            ];
+        }
+
+        // 2) Positionen je Leistungsjahr anlegen
+        $position = 1;
+        for ($i = 0; $i < $laufzeit; $i++) {
+            $leistungsjahr = $startJahr + $i;
+            $faktor = pow(1 + $erhoehung / 100, $i); // Jahr 1 = 1.0, kumulativ
+
+            foreach ($basisPositionen as $bp) {
+                $einzelpreis = round($bp['einzelpreis'] * $faktor, 2);
+                $gesamtpreis = round($einzelpreis * $bp['anzahl'], 2);
+
+                $angebot->positionen()->create([
+                    'artikel_gebaeude_id' => $bp['artikel']->id,
+                    'position'            => $position++,
+                    'leistungsjahr'       => $mehrjaehrig ? $leistungsjahr : null,
+                    'beschreibung'        => $bp['artikel']->beschreibung,
+                    'anzahl'              => $bp['anzahl'],
+                    'einheit'             => 'Stueck',
+                    'einzelpreis'         => $einzelpreis,
+                    'gesamtpreis'         => $gesamtpreis,
+                ]);
+            }
         }
         
         // Betraege berechnen
@@ -350,11 +462,16 @@ class Angebot extends Model
         
         // Log erstellen
         if ($mitAufschlag && $aufschlagAngewendet) {
-            $aufschlagInfo = ' (Preisaufschlag ' . $gebaeude->getAufschlagProzent($jahr) . '% angewendet)';
+            $aufschlagInfo = ' (Preisaufschlag ' . $gebaeude->getAufschlagProzent($preisJahr) . '% angewendet)';
         } elseif (!$mitAufschlag) {
             $aufschlagInfo = ' (ohne Preisaufschlag)';
         } else {
             $aufschlagInfo = '';
+        }
+
+        if ($mehrjaehrig) {
+            $aufschlagInfo .= ' | Laufzeit ' . $laufzeit . ' Jahre (' . $startJahr . '-' . $endJahr . ')'
+                . ($erhoehung > 0 ? ', +' . number_format($erhoehung, 2, ',', '.') . '% pro Jahr' : '');
         }
         
         AngebotLog::log(
@@ -401,7 +518,22 @@ class Angebot extends Model
         }
         
         $this->load(['positionen', 'gebaeude']);
-        
+
+        // Mehrjahres-Angebot: nur Positionen EINES Leistungsjahres uebernehmen
+        $positionen = $this->positionen;
+        $leistungsjahr = null;
+        if ($this->ist_mehrjaehrig) {
+            $leistungsjahr = (int) ($overrides['leistungsjahr'] ?? $this->standardLeistungsjahr());
+            if (!in_array($leistungsjahr, $this->leistungsjahre)) {
+                throw new \Exception('Leistungsjahr ' . $leistungsjahr . ' liegt nicht in der Laufzeit ' . $this->laufzeit_text . '.');
+            }
+            $positionen = $positionen->filter(fn ($p) => (int) $p->leistungsjahr === $leistungsjahr);
+        }
+
+        if ($positionen->isEmpty()) {
+            throw new \Exception('Keine Positionen zum Uebernehmen vorhanden.');
+        }
+
         // Rechnung erstellen
         $rechnung = new Rechnung();
         $rechnung->jahr = now()->year;
@@ -434,8 +566,16 @@ class Angebot extends Model
         $rechnung->mwst_satz = $this->mwst_satz;
         
         // Bemerkung
+        $bemerkungen = [];
+        if ($leistungsjahr) {
+            $bemerkungen[] = 'Leistungsjahr ' . $leistungsjahr . ' / Anno ' . $leistungsjahr
+                . ' (Angebot ' . $this->angebotsnummer . ', Laufzeit ' . $this->laufzeit_text . ')';
+        }
         if ($this->bemerkung_kunde) {
-            $rechnung->bemerkung = $this->bemerkung_kunde;
+            $bemerkungen[] = $this->bemerkung_kunde;
+        }
+        if ($bemerkungen) {
+            $rechnung->bemerkung = implode("\n", $bemerkungen);
         }
         
         // Referenz zum Angebot
@@ -444,7 +584,7 @@ class Angebot extends Model
         $rechnung->save();
         
         // Positionen uebernehmen
-        foreach ($this->positionen as $pos) {
+        foreach ($positionen as $pos) {
             $rechnung->positionen()->create([
                 'artikel_gebaeude_id' => $pos->artikel_gebaeude_id,
                 'beschreibung'        => $pos->beschreibung,
@@ -470,6 +610,7 @@ class Angebot extends Model
             'umgewandelt',
             'In Rechnung umgewandelt',
             'Rechnung ' . $rechnung->volle_rechnungsnummer . ' erstellt'
+                . ($leistungsjahr ? ' (Leistungsjahr ' . $leistungsjahr . ')' : '')
         );
         
         return $rechnung;

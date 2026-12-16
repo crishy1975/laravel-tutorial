@@ -1,4 +1,5 @@
 <?php
+// app/Models/AngebotPosition.php
 
 namespace App\Models;
 
@@ -13,6 +14,7 @@ class AngebotPosition extends Model
         'angebot_id',
         'artikel_gebaeude_id',
         'position',
+        'leistungsjahr',
         'beschreibung',
         'anzahl',
         'einheit',
@@ -25,6 +27,7 @@ class AngebotPosition extends Model
         'einzelpreis' => 'decimal:2',
         'gesamtpreis' => 'decimal:2',
         'position'    => 'integer',
+        'leistungsjahr' => 'integer',
     ];
 
     // ═══════════════════════════════════════════════════════════════════════
