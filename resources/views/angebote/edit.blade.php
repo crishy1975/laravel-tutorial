@@ -1,6 +1,7 @@
 {{-- resources/views/angebote/edit.blade.php --}}
 {{-- MOBIL-OPTIMIERT: Cards, responsive Layout, Sticky Footer --}}
 {{-- MIT TEXTVORSCHLÄGEN (Select-Dropdown) --}}
+{{-- NEU: Mehrjahres-Angebote (Positionen je Leistungsjahr) --}}
 
 @extends('layouts.app')
 
@@ -18,6 +19,11 @@
                 {!! $angebot->status_badge !!}
                 @if($angebot->gebaeude)
                     <span class="text-muted ms-1">| {{ $angebot->geb_codex }}</span>
+                @endif
+                @if($angebot->ist_mehrjaehrig)
+                    <span class="badge bg-info text-dark ms-1">
+                        <i class="bi bi-calendar-range"></i> {{ $angebot->laufzeit_jahre }} Jahre ({{ $angebot->laufzeit_text }})
+                    </span>
                 @endif
             </div>
         </div>
@@ -40,8 +46,15 @@
             </a>
             @endif
             @if(!$angebot->rechnung_id && in_array($angebot->status, ['angenommen', 'versendet']))
-            <form method="POST" action="{{ route('angebote.zu-rechnung', $angebot) }}" class="flex-fill">
+            <form method="POST" action="{{ route('angebote.zu-rechnung', $angebot) }}" class="flex-fill d-flex gap-1">
                 @csrf
+                @if($angebot->ist_mehrjaehrig)
+                <select name="leistungsjahr" class="form-select form-select-sm" style="max-width: 90px;" title="Leistungsjahr">
+                    @foreach($angebot->leistungsjahre as $lj)
+                        <option value="{{ $lj }}" {{ $lj == $angebot->standardLeistungsjahr() ? 'selected' : '' }}>{{ $lj }}</option>
+                    @endforeach
+                </select>
+                @endif
                 <button type="submit" class="btn btn-success btn-sm w-100" 
                         onclick="return confirm('Zu Rechnung umwandeln?')">
                     <i class="bi bi-arrow-right-circle"></i> Rechnung
@@ -63,8 +76,15 @@
         </a>
         @endif
         @if(!$angebot->rechnung_id && in_array($angebot->status, ['angenommen', 'versendet']))
-        <form method="POST" action="{{ route('angebote.zu-rechnung', $angebot) }}" class="d-inline">
+        <form method="POST" action="{{ route('angebote.zu-rechnung', $angebot) }}" class="d-inline-flex gap-1">
             @csrf
+            @if($angebot->ist_mehrjaehrig)
+            <select name="leistungsjahr" class="form-select" style="width: auto;" title="Leistungsjahr fuer die Rechnung">
+                @foreach($angebot->leistungsjahre as $lj)
+                    <option value="{{ $lj }}" {{ $lj == $angebot->standardLeistungsjahr() ? 'selected' : '' }}>Jahr {{ $lj }}</option>
+                @endforeach
+            </select>
+            @endif
             <button type="submit" class="btn btn-success" 
                     onclick="return confirm('Angebot in Rechnung umwandeln?')">
                 <i class="bi bi-arrow-right-circle"></i> Zu Rechnung
@@ -153,6 +173,17 @@
                                        step="0.01" min="0" max="100"
                                        value="{{ old('mwst_satz', $angebot->mwst_satz) }}">
                             </div>
+                            @if($angebot->ist_mehrjaehrig)
+                            <div class="col-12">
+                                <div class="alert alert-info py-2 mb-0 small">
+                                    <i class="bi bi-calendar-range me-1"></i>
+                                    <strong>Mehrjahres-Angebot:</strong> {{ $angebot->laufzeit_jahre }} Jahre ({{ $angebot->laufzeit_text }})
+                                    @if($angebot->jaehrliche_erhoehung > 0)
+                                        &middot; +{{ number_format($angebot->jaehrliche_erhoehung, 2, ',', '.') }}% pro Jahr
+                                    @endif
+                                </div>
+                            </div>
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -293,8 +324,26 @@
                 </div>
 
                 {{-- MOBILE: Position Cards --}}
+                @php
+                    $positionsGruppen = $angebot->ist_mehrjaehrig
+                        ? $angebot->positionenNachJahr()
+                        : collect(['' => $angebot->positionen]);
+                @endphp
                 <div class="d-md-none">
-                    @forelse($angebot->positionen as $pos)
+                    @if($angebot->positionen->isEmpty())
+                    <div class="p-4 text-center text-muted">
+                        <i class="bi bi-inbox fs-1 d-block mb-2"></i>
+                        Keine Positionen
+                    </div>
+                    @endif
+                    @foreach($positionsGruppen as $gruppenJahr => $gruppenPositionen)
+                    @if($angebot->ist_mehrjaehrig)
+                    <div class="bg-info bg-opacity-10 px-3 py-2 d-flex justify-content-between fw-semibold border-bottom">
+                        <span><i class="bi bi-calendar3 me-1"></i>{{ $gruppenJahr !== '' ? 'Jahr ' . $gruppenJahr : 'Allgemein' }}</span>
+                        <span>{{ number_format($gruppenPositionen->sum('gesamtpreis'), 2, ',', '.') }} EUR</span>
+                    </div>
+                    @endif
+                    @foreach($gruppenPositionen as $pos)
                     <div class="border-bottom p-3">
                         <div class="d-flex justify-content-between align-items-start mb-2">
                             <div>
@@ -310,7 +359,7 @@
                             </div>
                             <div class="btn-group btn-group-sm">
                                 <button type="button" class="btn btn-outline-primary" 
-                                        onclick="editPosition({{ $pos->id }}, '{{ addslashes($pos->beschreibung) }}', {{ $pos->anzahl }}, '{{ $pos->einheit }}', {{ $pos->einzelpreis }})">
+                                        onclick="editPosition({{ $pos->id }}, '{{ addslashes($pos->beschreibung) }}', {{ $pos->anzahl }}, '{{ $pos->einheit }}', {{ $pos->einzelpreis }}, {{ $pos->leistungsjahr ?? 'null' }})">
                                     <i class="bi bi-pencil"></i>
                                 </button>
                                 <form method="POST" action="{{ route('angebote.position.delete', $pos) }}" class="d-inline">
@@ -324,18 +373,14 @@
                             </div>
                         </div>
                     </div>
-                    @empty
-                    <div class="p-4 text-center text-muted">
-                        <i class="bi bi-inbox fs-1 d-block mb-2"></i>
-                        Keine Positionen
-                    </div>
-                    @endforelse
+                    @endforeach
+                    @endforeach
 
                     {{-- Mobile Summen --}}
                     @if($angebot->positionen->isNotEmpty())
                     <div class="bg-dark text-white p-3">
                         <div class="d-flex justify-content-between mb-1">
-                            <span>Netto:</span>
+                            <span>Netto{{ $angebot->ist_mehrjaehrig ? ' (' . $angebot->laufzeit_jahre . ' Jahre)' : '' }}:</span>
                             <span>{{ $angebot->netto_formatiert }}</span>
                         </div>
                         <div class="d-flex justify-content-between mb-1 small">
@@ -365,7 +410,22 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @forelse($angebot->positionen as $pos)
+                            @if($angebot->positionen->isEmpty())
+                            <tr>
+                                <td colspan="7" class="text-center text-muted py-3">
+                                    Keine Positionen vorhanden
+                                </td>
+                            </tr>
+                            @endif
+                            @foreach($positionsGruppen as $gruppenJahr => $gruppenPositionen)
+                            @if($angebot->ist_mehrjaehrig)
+                            <tr class="table-info">
+                                <td colspan="7" class="fw-semibold">
+                                    <i class="bi bi-calendar3 me-1"></i>{{ $gruppenJahr !== '' ? 'Jahr ' . $gruppenJahr : 'Allgemein' }}
+                                </td>
+                            </tr>
+                            @endif
+                            @foreach($gruppenPositionen as $pos)
                             <tr>
                                 <td>{{ $pos->position }}</td>
                                 <td>{{ $pos->beschreibung }}</td>
@@ -376,7 +436,7 @@
                                 <td>
                                     <div class="btn-group btn-group-sm">
                                         <button type="button" class="btn btn-outline-primary" 
-                                                onclick="editPosition({{ $pos->id }}, '{{ addslashes($pos->beschreibung) }}', {{ $pos->anzahl }}, '{{ $pos->einheit }}', {{ $pos->einzelpreis }})">
+                                                onclick="editPosition({{ $pos->id }}, '{{ addslashes($pos->beschreibung) }}', {{ $pos->anzahl }}, '{{ $pos->einheit }}', {{ $pos->einzelpreis }}, {{ $pos->leistungsjahr ?? 'null' }})">
                                             <i class="bi bi-pencil"></i>
                                         </button>
                                         <form method="POST" action="{{ route('angebote.position.delete', $pos) }}" class="d-inline">
@@ -390,17 +450,19 @@
                                     </div>
                                 </td>
                             </tr>
-                            @empty
-                            <tr>
-                                <td colspan="7" class="text-center text-muted py-3">
-                                    Keine Positionen vorhanden
-                                </td>
+                            @endforeach
+                            @if($angebot->ist_mehrjaehrig)
+                            <tr class="table-light">
+                                <td colspan="5" class="text-end fw-semibold">Summe {{ $gruppenJahr }}:</td>
+                                <td class="text-end fw-bold">{{ number_format($gruppenPositionen->sum('gesamtpreis'), 2, ',', '.') }} EUR</td>
+                                <td></td>
                             </tr>
-                            @endforelse
+                            @endif
+                            @endforeach
                         </tbody>
                         <tfoot class="table-dark">
                             <tr>
-                                <th colspan="5" class="text-end">Netto:</th>
+                                <th colspan="5" class="text-end">Netto{{ $angebot->ist_mehrjaehrig ? ' gesamt (' . $angebot->laufzeit_jahre . ' Jahre)' : '' }}:</th>
                                 <th class="text-end">{{ $angebot->netto_formatiert }}</th>
                                 <th></th>
                             </tr>
@@ -545,6 +607,16 @@
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    @if($angebot->ist_mehrjaehrig)
+                    <div class="mb-3">
+                        <label class="form-label">Leistungsjahr</label>
+                        <select name="leistungsjahr" class="form-select" required>
+                            @foreach($angebot->leistungsjahre as $lj)
+                                <option value="{{ $lj }}">{{ $lj }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    @endif
                     <div class="mb-3">
                         <label class="form-label">Beschreibung <span class="text-danger">*</span></label>
                         <textarea name="beschreibung" class="form-control" rows="2" required></textarea>
@@ -587,6 +659,16 @@
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    @if($angebot->ist_mehrjaehrig)
+                    <div class="mb-3">
+                        <label class="form-label">Leistungsjahr</label>
+                        <select name="leistungsjahr" id="editLeistungsjahr" class="form-select" required>
+                            @foreach($angebot->leistungsjahre as $lj)
+                                <option value="{{ $lj }}">{{ $lj }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    @endif
                     <div class="mb-3">
                         <label class="form-label">Beschreibung <span class="text-danger">*</span></label>
                         <textarea name="beschreibung" id="editBeschreibung" class="form-control" rows="2" required></textarea>
@@ -640,12 +722,16 @@
 @push('scripts')
 <script>
 // Position bearbeiten Modal
-function editPosition(id, beschreibung, anzahl, einheit, einzelpreis) {
+function editPosition(id, beschreibung, anzahl, einheit, einzelpreis, leistungsjahr) {
     document.getElementById('formEditPosition').action = '/angebote/position/' + id;
     document.getElementById('editBeschreibung').value = beschreibung;
     document.getElementById('editAnzahl').value = anzahl;
     document.getElementById('editEinheit').value = einheit;
     document.getElementById('editEinzelpreis').value = einzelpreis;
+    var jahrSelect = document.getElementById('editLeistungsjahr');
+    if (jahrSelect && leistungsjahr) {
+        jahrSelect.value = leistungsjahr;
+    }
     
     new bootstrap.Modal(document.getElementById('modalEditPosition')).show();
 }

@@ -1,6 +1,7 @@
 {{-- resources/views/angebote/create.blade.php --}}
 {{-- MOBIL-OPTIMIERT: Verbessertes Design, Dropdown-Fix --}}
 {{-- NEU: Option für Preisaufschlag --}}
+{{-- NEU: Mehrjahres-Angebot (Laufzeit, Startjahr, jaehrliche Erhoehung) --}}
 
 @extends('layouts.app')
 
@@ -148,6 +149,43 @@
                                     <span class="text-muted">
                                         Originalpreise aus den Artikeln werden verwendet (ohne Erhoehung)
                                     </span>
+                                </div>
+                            </div>
+
+                            {{-- NEU: Mehrjahres-Angebot --}}
+                            <div class="col-12">
+                                <hr class="my-3">
+                                <label class="form-label fw-semibold mb-2">
+                                    <i class="bi bi-calendar-range me-1 text-secondary"></i>
+                                    Laufzeit
+                                </label>
+                                <div class="row g-2">
+                                    <div class="col-6 col-md-4">
+                                        <div class="input-group">
+                                            <input type="number" name="laufzeit_jahre" id="laufzeitJahre"
+                                                   class="form-control form-control-lg" min="1" max="10" value="1">
+                                            <span class="input-group-text">Jahr(e)</span>
+                                        </div>
+                                    </div>
+                                    <div class="col-6 col-md-4 mehrjahr-feld d-none">
+                                        <select name="start_jahr" id="startJahr" class="form-select form-select-lg">
+                                            @for($y = now()->year; $y <= now()->year + 2; $y++)
+                                                <option value="{{ $y }}">ab {{ $y }}</option>
+                                            @endfor
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-md-4 mehrjahr-feld d-none">
+                                        <div class="input-group">
+                                            <span class="input-group-text">+</span>
+                                            <input type="number" name="jaehrliche_erhoehung" id="jaehrlicheErhoehung"
+                                                   class="form-control form-control-lg" min="0" max="50" step="0.01" value="0">
+                                            <span class="input-group-text">% / Jahr</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="form-text mt-2" id="laufzeitInfo">
+                                    <i class="bi bi-info-circle me-1"></i>
+                                    1 Jahr = normales Angebot. Bei mehreren Jahren werden die Positionen pro Jahr angelegt.
                                 </div>
                             </div>
                         </div>
@@ -439,6 +477,34 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     
     mitAufschlag.addEventListener('change', updateAufschlagInfo);
+
+    // NEU: Laufzeit Handler
+    var laufzeitJahre = document.getElementById('laufzeitJahre');
+    var startJahr = document.getElementById('startJahr');
+    var erhoehung = document.getElementById('jaehrlicheErhoehung');
+    var laufzeitInfo = document.getElementById('laufzeitInfo');
+
+    function updateLaufzeit() {
+        var n = Math.max(1, Math.min(10, parseInt(laufzeitJahre.value, 10) || 1));
+        var mehr = n > 1;
+        document.querySelectorAll('.mehrjahr-feld').forEach(function (el) {
+            el.classList.toggle('d-none', !mehr);
+        });
+        if (mehr) {
+            var s = parseInt(startJahr.value, 10);
+            var e = parseFloat(String(erhoehung.value).replace(',', '.')) || 0;
+            laufzeitInfo.innerHTML = '<i class="bi bi-info-circle me-1"></i>Positionen werden fuer '
+                + s + ' bis ' + (s + n - 1) + ' angelegt'
+                + (e > 0 ? ', ab dem 2. Jahr jeweils +' + e.toLocaleString('de-DE') + '% (kumulativ).' : ', gleiche Preise jedes Jahr.');
+        } else {
+            laufzeitInfo.innerHTML = '<i class="bi bi-info-circle me-1"></i>1 Jahr = normales Angebot. Bei mehreren Jahren werden die Positionen pro Jahr angelegt.';
+        }
+    }
+    [laufzeitJahre, startJahr, erhoehung].forEach(function (el) {
+        el.addEventListener('input', updateLaufzeit);
+        el.addEventListener('change', updateLaufzeit);
+    });
+    updateLaufzeit();
 
     // Select2 initialisieren (falls vorhanden)
     if (typeof $ !== 'undefined' && $.fn.select2) {

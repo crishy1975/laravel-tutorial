@@ -1,4 +1,5 @@
 <?php
+// app/Http/Controllers/AngebotController.php
 
 namespace App\Http\Controllers;
 
@@ -70,14 +71,24 @@ class AngebotController extends Controller
 
     public function createFromGebaeude(Request $request, Gebaeude $gebaeude)
     {
+        $request->validate([
+            'laufzeit_jahre'       => 'nullable|integer|min:1|max:10',
+            'start_jahr'           => 'nullable|integer|min:2000|max:2100',
+            'jaehrliche_erhoehung' => 'nullable|numeric|min:0|max:50',
+        ]);
+
         try {
-            // NEU: mit_aufschlag Parameter auswerten (Standard: true)
+            // mit_aufschlag Parameter auswerten (Standard: true)
             $mitAufschlag = $request->boolean('mit_aufschlag', true);
-            
+
             $angebot = Angebot::createFromGebaeude($gebaeude, [
-                'titel'        => $request->input('titel'),
-                'gueltig_bis'  => $request->input('gueltig_bis'),
-                'mit_aufschlag' => $mitAufschlag,  // NEU
+                'titel'                => $request->input('titel'),
+                'gueltig_bis'          => $request->input('gueltig_bis'),
+                'mit_aufschlag'        => $mitAufschlag,
+                // Mehrjahres-Angebot
+                'laufzeit_jahre'       => (int) $request->input('laufzeit_jahre', 1),
+                'start_jahr'           => (int) $request->input('start_jahr', now()->year),
+                'jaehrliche_erhoehung' => (float) str_replace(',', '.', (string) $request->input('jaehrliche_erhoehung', 0)),
             ]);
 
             return redirect()
@@ -163,12 +174,16 @@ class AngebotController extends Controller
             'anzahl'       => 'required|numeric|min:0.01',
             'einheit'      => 'nullable|string|max:50',
             'einzelpreis'  => 'required|numeric|min:0',
+            'leistungsjahr' => 'nullable|integer',
         ]);
+
+        $leistungsjahr = $this->pruefeLeistungsjahr($angebot, $data['leistungsjahr'] ?? null);
 
         $maxPosition = $angebot->positionen()->max('position') ?? 0;
 
         $angebot->positionen()->create([
             'position'    => $maxPosition + 1,
+            'leistungsjahr' => $leistungsjahr,
             'beschreibung' => $data['beschreibung'],
             'anzahl'      => $data['anzahl'],
             'einheit'     => $data['einheit'] ?? 'Stueck',
@@ -188,8 +203,10 @@ class AngebotController extends Controller
             'anzahl'       => 'required|numeric|min:0.01',
             'einheit'      => 'nullable|string|max:50',
             'einzelpreis'  => 'required|numeric|min:0',
+            'leistungsjahr' => 'nullable|integer',
         ]);
 
+        $data['leistungsjahr'] = $this->pruefeLeistungsjahr($position->angebot, $data['leistungsjahr'] ?? null);
         $data['gesamtpreis'] = round($data['anzahl'] * $data['einzelpreis'], 2);
         $position->update($data);
 
@@ -206,6 +223,21 @@ class AngebotController extends Controller
         $angebot->berechneBetraege();
 
         return back()->with('success', 'Position geloescht.');
+    }
+
+    /**
+     * Leistungsjahr nur bei Mehrjahres-Angeboten erlaubt und muss in der Laufzeit liegen.
+     */
+    protected function pruefeLeistungsjahr(Angebot $angebot, $jahr): ?int
+    {
+        if (!$angebot->ist_mehrjaehrig) {
+            return null;
+        }
+        $jahr = (int) $jahr;
+        if (!in_array($jahr, $angebot->leistungsjahre)) {
+            abort(422, 'Leistungsjahr muss zwischen ' . $angebot->laufzeit_text . ' liegen.');
+        }
+        return $jahr;
     }
 
     public function reorderPositions(Request $request, Angebot $angebot)
@@ -287,6 +319,16 @@ class AngebotController extends Controller
             }
         }
 
+        // Laufzeit-Box (nur Mehrjahres-Angebot)
+        $laufzeitBox = $angebot->ist_mehrjaehrig
+            ? '<div style="background-color:#e6fffa;border-left:3px solid #38b2ac;padding:2mm 3mm;margin-bottom:3mm;font-size:8pt;">
+    <div style="font-size:6pt;color:#38b2ac;text-transform:uppercase;font-weight:bold;">Laufzeit / Durata</div>
+    ' . $angebot->laufzeit_jahre . ' Jahre / anni (' . e($angebot->laufzeit_text) . ')'
+                . ($angebot->jaehrliche_erhoehung > 0
+                    ? ' &middot; Preisanpassung / Adeguamento prezzi: +' . number_format($angebot->jaehrliche_erhoehung, 2, ',', '.') . '% p.a.'
+                    : '') . '
+</div>'
+            : '';
         $html = '<!DOCTYPE html>
 <html>
 <head>
@@ -345,6 +387,8 @@ class AngebotController extends Controller
     ' . e($angebot->titel) . '
 </div>' : '') . '
 
+' . $laufzeitBox . '
+
 ' . ($angebot->einleitung ? '<div style="margin-bottom:3mm;padding:2mm;font-size:8pt;line-height:1.4;color:#4a5568;">' . nl2br(e($angebot->einleitung)) . '</div>' : '') . '
 
 <table style="width:100%;border-collapse:collapse;margin-bottom:3mm;">
@@ -360,7 +404,16 @@ class AngebotController extends Controller
     <tbody>';
 
         $i = 1;
-        foreach ($angebot->positionen as $pos) {
+        $mehrjaehrig = $angebot->ist_mehrjaehrig;
+        $gruppen = $mehrjaehrig ? $angebot->positionenNachJahr() : collect(['' => $angebot->positionen]);
+
+        foreach ($gruppen as $gruppenJahr => $gruppenPositionen) {
+          if ($mehrjaehrig) {
+            $html .= '<tr><td colspan="5" style="background-color:#e6fffa;color:#2c7a7b;font-weight:bold;padding:1.5mm;border-bottom:1px solid #38b2ac;">'
+                . ($gruppenJahr !== '' ? 'Jahr / Anno ' . e($gruppenJahr) : 'Allgemein / Generale')
+                . '</td></tr>';
+          }
+          foreach ($gruppenPositionen as $pos) {
             $bg = ($i % 2 == 0) ? 'background-color:#f7fafc;' : '';
             $html .= '<tr>
             <td style="padding:1.5mm;border-bottom:1px solid #e2e8f0;' . $bg . '">' . $i . '</td>
@@ -370,7 +423,28 @@ class AngebotController extends Controller
             <td style="padding:1.5mm;border-bottom:1px solid #e2e8f0;text-align:right;' . $bg . '">' . number_format($pos->gesamtpreis, 2, ',', '.') . ' EUR</td>
         </tr>';
             $i++;
+          }
+          if ($mehrjaehrig) {
+            $html .= '<tr><td colspan="4" style="padding:1.5mm;text-align:right;font-weight:bold;border-bottom:2px solid #38b2ac;">'
+                . 'Summe ' . e($gruppenJahr) . ' / Totale ' . e($gruppenJahr) . '</td>'
+                . '<td style="padding:1.5mm;text-align:right;font-weight:bold;border-bottom:2px solid #38b2ac;">'
+                . number_format($gruppenPositionen->sum('gesamtpreis'), 2, ',', '.') . ' EUR</td></tr>';
+          }
         }
+
+        // Jahres-Uebersicht fuer die Summenbox
+        $jahresZeilen = '';
+        if ($mehrjaehrig) {
+            foreach ($angebot->leistungsjahre as $lj) {
+                $jahresZeilen .= '<tr>
+                <td style="padding:1.2mm 2mm;border-bottom:1px solid #e2e8f0;font-size:8pt;">Jahr / Anno ' . $lj . '</td>
+                <td style="padding:1.2mm 2mm;border-bottom:1px solid #e2e8f0;font-size:8pt;text-align:right;">' . number_format($angebot->summeJahr($lj), 2, ',', '.') . ' EUR</td>
+            </tr>';
+            }
+        }
+        $gesamtLabel = $mehrjaehrig
+            ? 'GESAMT ' . $angebot->laufzeit_jahre . ' JAHRE / TOTALE ' . $angebot->laufzeit_jahre . ' ANNI'
+            : 'GESAMTBETRAG / TOTALE';
 
         $html .= '</tbody>
 </table>
@@ -379,8 +453,9 @@ class AngebotController extends Controller
     <div style="display:table-cell;width:55%;"></div>
     <div style="display:table-cell;width:45%;">
         <table style="width:100%;border-collapse:collapse;">
+            ' . $jahresZeilen . '
             <tr>
-                <td style="background-color:#38b2ac;color:white;font-size:10pt;padding:2mm;">GESAMTBETRAG / TOTALE</td>
+                <td style="background-color:#38b2ac;color:white;font-size:10pt;padding:2mm;">' . $gesamtLabel . '</td>
                 <td style="background-color:#38b2ac;color:white;font-size:10pt;padding:2mm;text-align:right;font-weight:bold;">' . number_format($angebot->netto_summe, 2, ',', '.') . ' EUR</td>
             </tr>
         </table>
@@ -520,7 +595,15 @@ class AngebotController extends Controller
 
         $text = "Sehr geehrte Damen und Herren,\n\n";
         $text .= "anbei erhalten Sie unser Angebot {$angebot->angebotsnummer} vom {$angebot->datum->format('d.m.Y')}.\n\n";
-        $text .= "Angebotssumme: {$nettoFormatiert} (ohne MwSt)\n";
+        if ($angebot->ist_mehrjaehrig) {
+            $text .= "Laufzeit: {$angebot->laufzeit_jahre} Jahre ({$angebot->laufzeit_text})\n";
+            foreach ($angebot->leistungsjahre as $lj) {
+                $text .= "  {$lj}: " . number_format($angebot->summeJahr($lj), 2, ',', '.') . " EUR\n";
+            }
+            $text .= "Gesamtsumme ueber {$angebot->laufzeit_jahre} Jahre: {$nettoFormatiert} (ohne MwSt)\n";
+        } else {
+            $text .= "Angebotssumme: {$nettoFormatiert} (ohne MwSt)\n";
+        }
         if ($gueltigBis) {
             $text .= "Gueltig bis: {$gueltigBis}\n";
         }
@@ -529,7 +612,15 @@ class AngebotController extends Controller
         $text .= "---\n\n";
         $text .= "Gentili Signore e Signori,\n\n";
         $text .= "in allegato trovate la nostra offerta {$angebot->angebotsnummer} del {$angebot->datum->format('d.m.Y')}.\n\n";
-        $text .= "Importo totale: {$nettoFormatiert} (senza IVA)\n";
+        if ($angebot->ist_mehrjaehrig) {
+            $text .= "Durata: {$angebot->laufzeit_jahre} anni ({$angebot->laufzeit_text})\n";
+            foreach ($angebot->leistungsjahre as $lj) {
+                $text .= "  {$lj}: " . number_format($angebot->summeJahr($lj), 2, ',', '.') . " EUR\n";
+            }
+            $text .= "Importo totale per {$angebot->laufzeit_jahre} anni: {$nettoFormatiert} (senza IVA)\n";
+        } else {
+            $text .= "Importo totale: {$nettoFormatiert} (senza IVA)\n";
+        }
         if ($gueltigBis) {
             $text .= "Valida fino al: {$gueltigBis}\n";
         }
@@ -562,7 +653,8 @@ class AngebotController extends Controller
 
         try {
             $rechnung = $angebot->zuRechnung([
-                'datum' => $request->input('datum', now()),
+                'datum'         => $request->input('datum', now()),
+                'leistungsjahr' => $request->input('leistungsjahr'),
             ]);
 
             return redirect()
@@ -622,6 +714,7 @@ class AngebotController extends Controller
         foreach ($angebot->positionen as $pos) {
             $neues->positionen()->create([
                 'position'     => $pos->position,
+                'leistungsjahr' => $pos->leistungsjahr,
                 'beschreibung' => $pos->beschreibung,
                 'anzahl'       => $pos->anzahl,
                 'einheit'      => $pos->einheit,
