@@ -183,6 +183,14 @@
                                         </div>
                                     </div>
                                 </div>
+                                <div class="form-check form-switch mt-3 mehrjahr-feld d-none">
+                                    <input type="hidden" name="festpreis" value="0">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           id="festpreis" name="festpreis" value="1" checked>
+                                    <label class="form-check-label fw-semibold" for="festpreis">
+                                        Gleicher Betrag jedes Jahr
+                                    </label>
+                                </div>
                                 <div class="form-text mt-2" id="laufzeitInfo">
                                     <i class="bi bi-info-circle me-1"></i>
                                     1 Jahr = normales Angebot. Bei mehreren Jahren werden die Positionen pro Jahr angelegt.
@@ -483,6 +491,7 @@ document.addEventListener('DOMContentLoaded', function() {
     var startJahr = document.getElementById('startJahr');
     var erhoehung = document.getElementById('jaehrlicheErhoehung');
     var laufzeitInfo = document.getElementById('laufzeitInfo');
+    var festpreis = document.getElementById('festpreis');
 
     function updateLaufzeit() {
         var n = Math.max(1, Math.min(10, parseInt(laufzeitJahre.value, 10) || 1));
@@ -493,14 +502,25 @@ document.addEventListener('DOMContentLoaded', function() {
         if (mehr) {
             var s = parseInt(startJahr.value, 10);
             var e = parseFloat(String(erhoehung.value).replace(',', '.')) || 0;
-            laufzeitInfo.innerHTML = '<i class="bi bi-info-circle me-1"></i>Positionen werden fuer '
-                + s + ' bis ' + (s + n - 1) + ' angelegt'
-                + (e > 0 ? ', ab dem 2. Jahr jeweils +' + e.toLocaleString('de-DE') + '% (kumulativ).' : ', gleiche Preise jedes Jahr.');
+            var txt = 'Positionen werden fuer ' + s + ' bis ' + (s + n - 1) + ' angelegt';
+            if (e > 0 && festpreis.checked) {
+                // Durchschnittsfaktor der kumulativen Erhoehung
+                var summe = 0;
+                for (var i = 0; i < n; i++) { summe += Math.pow(1 + e / 100, i); }
+                var avg = summe / n;
+                txt += '. Aufschlag +' + e.toLocaleString('de-DE') + '%/Jahr wird gemittelt: jedes Jahr gleicher Betrag ('
+                    + '+' + ((avg - 1) * 100).toLocaleString('de-DE', {maximumFractionDigits: 2}) + '% auf Jahr-1-Preis).';
+            } else if (e > 0) {
+                txt += ', ab dem 2. Jahr jeweils +' + e.toLocaleString('de-DE') + '% (kumulativ).';
+            } else {
+                txt += ', gleiche Preise jedes Jahr.';
+            }
+            laufzeitInfo.innerHTML = '<i class="bi bi-info-circle me-1"></i>' + txt;
         } else {
             laufzeitInfo.innerHTML = '<i class="bi bi-info-circle me-1"></i>1 Jahr = normales Angebot. Bei mehreren Jahren werden die Positionen pro Jahr angelegt.';
         }
     }
-    [laufzeitJahre, startJahr, erhoehung].forEach(function (el) {
+    [laufzeitJahre, startJahr, erhoehung, festpreis].forEach(function (el) {
         el.addEventListener('input', updateLaufzeit);
         el.addEventListener('change', updateLaufzeit);
     });

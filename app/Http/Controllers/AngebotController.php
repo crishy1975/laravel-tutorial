@@ -89,6 +89,7 @@ class AngebotController extends Controller
                 'laufzeit_jahre'       => (int) $request->input('laufzeit_jahre', 1),
                 'start_jahr'           => (int) $request->input('start_jahr', now()->year),
                 'jaehrliche_erhoehung' => (float) str_replace(',', '.', (string) $request->input('jaehrliche_erhoehung', 0)),
+                'festpreis'            => $request->boolean('festpreis', true),
             ]);
 
             return redirect()
@@ -325,7 +326,9 @@ class AngebotController extends Controller
     <div style="font-size:6pt;color:#38b2ac;text-transform:uppercase;font-weight:bold;">Laufzeit / Durata</div>
     ' . $angebot->laufzeit_jahre . ' Jahre / anni (' . e($angebot->laufzeit_text) . ')'
                 . ($angebot->jaehrliche_erhoehung > 0
-                    ? ' &middot; Preisanpassung / Adeguamento prezzi: +' . number_format($angebot->jaehrliche_erhoehung, 2, ',', '.') . '% p.a.'
+                    ? ($angebot->festpreis
+                        ? ' &middot; Festpreis pro Jahr inkl. Preisanpassung / Prezzo fisso annuo incl. adeguamento'
+                        : ' &middot; Preisanpassung / Adeguamento prezzi: +' . number_format($angebot->jaehrliche_erhoehung, 2, ',', '.') . '% p.a.')
                     : '') . '
 </div>'
             : '';

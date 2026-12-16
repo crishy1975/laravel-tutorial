@@ -181,6 +181,9 @@
                                     @if($angebot->jaehrliche_erhoehung > 0)
                                         &middot; +{{ number_format($angebot->jaehrliche_erhoehung, 2, ',', '.') }}% pro Jahr
                                     @endif
+                                    @if($angebot->festpreis)
+                                        &middot; gleicher Betrag jedes Jahr
+                                    @endif
                                 </div>
                             </div>
                             @endif
