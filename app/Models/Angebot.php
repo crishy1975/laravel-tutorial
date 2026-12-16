@@ -44,6 +44,7 @@ class Angebot extends Model
         'laufzeit_jahre',
         'start_jahr',
         'jaehrliche_erhoehung',
+        'festpreis',
         'netto_summe',
         'mwst_satz',
         'mwst_betrag',
@@ -71,6 +72,7 @@ class Angebot extends Model
         'laufzeit_jahre'  => 'integer',
         'start_jahr'      => 'integer',
         'jaehrliche_erhoehung' => 'decimal:2',
+        'festpreis'       => 'boolean',
     ];
 
     protected $appends = ['angebotsnummer', 'status_badge'];
@@ -335,6 +337,8 @@ class Angebot extends Model
         $startJahr = (int) ($overrides['start_jahr'] ?? $jahr) ?: $jahr;
         $erhoehung = max(0, (float) ($overrides['jaehrliche_erhoehung'] ?? 0));
         $mehrjaehrig = $laufzeit > 1;
+        // Gleicher Betrag in jedem Jahr (Standard: ja)
+        $festpreis = $mehrjaehrig && ($overrides['festpreis'] ?? true);
         $endJahr = $startJahr + $laufzeit - 1;
 
         // Angebot erstellen
@@ -348,6 +352,7 @@ class Angebot extends Model
         $angebot->laufzeit_jahre = $laufzeit;
         $angebot->start_jahr = $mehrjaehrig ? $startJahr : null;
         $angebot->jaehrliche_erhoehung = $mehrjaehrig ? $erhoehung : 0;
+        $angebot->festpreis = $festpreis;
         
         // Datum
         $angebot->datum = $overrides['datum'] ?? now();
@@ -434,11 +439,20 @@ class Angebot extends Model
             ];
         }
 
+        // Faktoren je Jahr: Jahr 1 = 1.0, danach kumulativ +x%
+        $faktoren = [];
+        for ($i = 0; $i < $laufzeit; $i++) {
+            $faktoren[$i] = pow(1 + $erhoehung / 100, $i);
+        }
+        // Festpreis: Durchschnitt aller Jahresfaktoren -> jedes Jahr gleicher Betrag,
+        // Gesamtsumme entspricht der Summe mit jaehrlicher Erhoehung
+        $durchschnittsFaktor = array_sum($faktoren) / count($faktoren);
+
         // 2) Positionen je Leistungsjahr anlegen
         $position = 1;
         for ($i = 0; $i < $laufzeit; $i++) {
             $leistungsjahr = $startJahr + $i;
-            $faktor = pow(1 + $erhoehung / 100, $i); // Jahr 1 = 1.0, kumulativ
+            $faktor = $festpreis ? $durchschnittsFaktor : $faktoren[$i];
 
             foreach ($basisPositionen as $bp) {
                 $einzelpreis = round($bp['einzelpreis'] * $faktor, 2);
@@ -471,7 +485,8 @@ class Angebot extends Model
 
         if ($mehrjaehrig) {
             $aufschlagInfo .= ' | Laufzeit ' . $laufzeit . ' Jahre (' . $startJahr . '-' . $endJahr . ')'
-                . ($erhoehung > 0 ? ', +' . number_format($erhoehung, 2, ',', '.') . '% pro Jahr' : '');
+                . ($erhoehung > 0 ? ', +' . number_format($erhoehung, 2, ',', '.') . '% pro Jahr' : '')
+                . ($festpreis ? ', gleicher Betrag jedes Jahr (Durchschnitt)' : '');
         }
         
         AngebotLog::log(
