@@ -1,4 +1,5 @@
 <?php
+// Pfad: app/Services/MahnungService.php
 
 namespace App\Services;
 
@@ -60,13 +61,22 @@ class MahnungService
                 $zahlungsfristTage,
                 $heute->toDateString()
             ])
-            ->whereNotIn('rechnungsempfaenger_id', $ausgeschlosseneAdressen)
-            ->whereNotIn('id', $ausgeschlosseneRechnungen)
+            // ⭐ FIX: NULL-sicher! "rechnungsempfaenger_id NOT IN (...)" ist bei NULL
+            // in SQL nie wahr → solche Rechnungen fielen still heraus, sobald
+            // irgendein Kunden-Ausschluss existierte.
+            ->when(!empty($ausgeschlosseneAdressen), function ($q) use ($ausgeschlosseneAdressen) {
+                $q->where(function ($q2) use ($ausgeschlosseneAdressen) {
+                    $q2->whereNull('rechnungsempfaenger_id')
+                       ->orWhereNotIn('rechnungsempfaenger_id', $ausgeschlosseneAdressen);
+                });
+            })
+            ->when(!empty($ausgeschlosseneRechnungen), fn($q) => $q->whereNotIn('id', $ausgeschlosseneRechnungen))
             ->get()
             ->map(function ($rechnung) use ($heute, $zahlungsfristTage, $wartezeitTage) {
                 // Fälligkeit und Überfälligkeit berechnen
                 $faelligAm = $rechnung->rechnungsdatum->copy()->addDays($zahlungsfristTage);
-                $tageUeberfaellig = $faelligAm->diffInDays($heute);
+                // ⭐ FIX: Carbon 3 liefert Kommazahlen → auf ganze Tage abrunden
+                $tageUeberfaellig = (int) floor($faelligAm->diffInDays($heute));
                 
                 $rechnung->faellig_am = $faelligAm;
                 $rechnung->tage_ueberfaellig = $tageUeberfaellig;
@@ -81,7 +91,7 @@ class MahnungService
                 
                 // Tage seit letzter Mahnung
                 if ($letzteMahnung && $letzteMahnung->mahndatum) {
-                    $rechnung->tage_seit_letzter_mahnung = $letzteMahnung->mahndatum->diffInDays($heute);
+                    $rechnung->tage_seit_letzter_mahnung = (int) floor($letzteMahnung->mahndatum->diffInDays($heute));
                 } else {
                     $rechnung->tage_seit_letzter_mahnung = null;
                 }
@@ -176,7 +186,7 @@ class MahnungService
     {
         $zahlungsfristTage = MahnungEinstellung::getZahlungsfristTage();
         $faelligAm = $rechnung->rechnungsdatum->copy()->addDays($zahlungsfristTage);
-        $tageUeberfaellig = $faelligAm->diffInDays(now());
+        $tageUeberfaellig = (int) floor($faelligAm->diffInDays(now()->startOfDay()));
 
         // ⭐ WICHTIG: Prüfe ob ein offener Entwurf existiert
         // Wenn ja, muss dieser erst versendet werden!
@@ -206,19 +216,162 @@ class MahnungService
     }
 
     // ═══════════════════════════════════════════════════════════════════════
+    // ⭐ DIAGNOSE: Warum wird eine Rechnung (nicht) gemahnt?
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /**
+     * Geht alle Bedingungen des Mahnlaufs einzeln durch.
+     *
+     * @return array{rechnung_id:int, mahnbar:bool, pruefungen:array<int,array{ok:bool,text:string}>}
+     */
+    public function diagnose(Rechnung $rechnung): array
+    {
+        $p = [];
+        $heute = now()->startOfDay();
+        $zahlungsfristTage = MahnungEinstellung::getZahlungsfristTage();
+        $wartezeitTage = MahnungEinstellung::getWartezeitZwischenMahnungen();
+        $minTage = MahnungEinstellung::getMinTageUeberfaellig();
+
+        // 1. Status
+        $p[] = [
+            'ok'   => $rechnung->status === 'sent',
+            'text' => "Status ist '{$rechnung->status}'" . ($rechnung->status === 'sent' ? '' : " – nur 'sent' wird gemahnt"),
+        ];
+
+        // 2. Typ
+        $typ = $rechnung->typ_rechnung;
+        $p[] = [
+            'ok'   => $typ === 'rechnung',
+            'text' => 'typ_rechnung ist ' . ($typ === null ? 'NULL' : "'{$typ}'") . ($typ === 'rechnung' ? '' : " – nur 'rechnung' wird gemahnt"),
+        ];
+
+        // 3. Rechnungsdatum / Fälligkeit
+        $tageUeberfaellig = null;
+        if (!$rechnung->rechnungsdatum) {
+            $p[] = ['ok' => false, 'text' => 'Kein Rechnungsdatum'];
+        } else {
+            $faelligAm = $rechnung->rechnungsdatum->copy()->addDays($zahlungsfristTage);
+            $tageUeberfaellig = (int) floor($faelligAm->diffInDays($heute));
+            $ueberfaellig = $faelligAm->lt($heute);
+            $p[] = [
+                'ok'   => $ueberfaellig,
+                'text' => $ueberfaellig
+                    ? "Überfällig seit {$tageUeberfaellig} Tag(en) (fällig am {$faelligAm->format('d.m.Y')}, Frist {$zahlungsfristTage} Tage)"
+                    : "Noch nicht überfällig – fällig am {$faelligAm->format('d.m.Y')}",
+            ];
+            if ($ueberfaellig) {
+                $p[] = [
+                    'ok'   => $tageUeberfaellig >= $minTage,
+                    'text' => "Mindestens {$minTage} Tag(e) überfällig" . ($tageUeberfaellig >= $minTage ? '' : ' – noch nicht erreicht'),
+                ];
+            }
+        }
+
+        // 4. Ausschlüsse
+        $rechnungGesperrt = MahnungRechnungAusschluss::istAusgeschlossen($rechnung->id);
+        $p[] = [
+            'ok'   => !$rechnungGesperrt,
+            'text' => $rechnungGesperrt ? 'Rechnung ist vom Mahnlauf ausgeschlossen' : 'Rechnung nicht ausgeschlossen',
+        ];
+
+        if ($rechnung->rechnungsempfaenger_id) {
+            $kundeGesperrt = MahnungAusschluss::istAusgeschlossen($rechnung->rechnungsempfaenger_id);
+            $p[] = [
+                'ok'   => !$kundeGesperrt,
+                'text' => $kundeGesperrt
+                    ? "Rechnungsempfänger (Adresse #{$rechnung->rechnungsempfaenger_id}) ist ausgeschlossen"
+                    : 'Rechnungsempfänger nicht ausgeschlossen',
+            ];
+        } else {
+            $p[] = ['ok' => false, 'text' => 'Kein Rechnungsempfänger hinterlegt'];
+        }
+
+        // 5. Offener Entwurf
+        $entwurf = Mahnung::getOffenerEntwurf($rechnung->id);
+        if ($entwurf) {
+            $info = "Offener Entwurf #{$entwurf->id} (Stufe {$entwurf->mahnstufe}, erstellt {$entwurf->created_at?->format('d.m.Y')})";
+            if ($entwurf->versandart === 'post') {
+                $info .= ' – wartet auf Postversand, bitte "als Post versendet" markieren';
+            } elseif ($entwurf->email_fehler) {
+                $info .= ' – E-Mail-Fehler: ' . $entwurf->email_fehler_text;
+            } else {
+                $info .= ' – muss erst versendet oder gelöscht werden';
+            }
+            $p[] = ['ok' => false, 'text' => $info];
+        } else {
+            $p[] = ['ok' => true, 'text' => 'Kein offener Entwurf'];
+        }
+
+        // 6. Nächste Stufe
+        $hoechste = Mahnung::hoechsteGesendeteStufeVonRechnung($rechnung->id);
+        $stufen = MahnungStufe::getAlleAktiven();
+        $hoehere = $stufen->filter(fn($s) => $s->stufe > $hoechste);
+
+        if ($stufen->isEmpty()) {
+            $p[] = ['ok' => false, 'text' => 'Keine aktiven Mahnstufen vorhanden'];
+        } elseif ($hoehere->isEmpty()) {
+            $p[] = [
+                'ok'   => false,
+                'text' => "Höchste aktive Stufe ({$stufen->max('stufe')}) bereits gesendet – keine weitere Mahnung vorgesehen",
+            ];
+        } elseif ($tageUeberfaellig !== null) {
+            $naechste = $hoehere->first();
+            $erreicht = $tageUeberfaellig >= $naechste->tage_ueberfaellig;
+            $p[] = [
+                'ok'   => $erreicht,
+                'text' => "Nächste Stufe {$naechste->stufe} ({$naechste->name_de}) braucht {$naechste->tage_ueberfaellig} Tage überfällig, aktuell {$tageUeberfaellig}"
+                    . ($erreicht ? '' : ' – noch nicht erreicht'),
+            ];
+        }
+
+        // 7. Wartezeit seit letzter gesendeter Mahnung
+        $letzte = Mahnung::where('rechnung_id', $rechnung->id)
+            ->where('status', 'gesendet')
+            ->orderByDesc('mahndatum')
+            ->first();
+        if ($letzte && $letzte->mahndatum) {
+            $seit = (int) floor($letzte->mahndatum->diffInDays($heute));
+            $p[] = [
+                'ok'   => $seit >= $wartezeitTage,
+                'text' => "Letzte Mahnung (Stufe {$letzte->mahnstufe}) vor {$seit} Tag(en), Wartezeit {$wartezeitTage} Tage"
+                    . ($seit >= $wartezeitTage ? '' : ' – noch nicht abgelaufen'),
+            ];
+        }
+
+        return [
+            'rechnung_id' => $rechnung->id,
+            'mahnbar'     => collect($p)->every(fn($x) => $x['ok']),
+            'pruefungen'  => $p,
+        ];
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
     // MAHNUNG ERSTELLEN
     // ═══════════════════════════════════════════════════════════════════════
 
     /**
      * Erstellt eine Mahnung für eine Rechnung
      */
+    /**
+     * Grund, warum der letzte erstelleMahnung()-Aufruf null zurückgab
+     */
+    public ?string $letzterFehlergrund = null;
+
     public function erstelleMahnung(Rechnung $rechnung, ?MahnungStufe $stufe = null): ?Mahnung
     {
+        $this->letzterFehlergrund = null;
+
         // Stufe ermitteln wenn nicht angegeben
         $stufe = $stufe ?? $this->ermittleNaechsteMahnstufe($rechnung);
-        
+
         if (!$stufe) {
-            Log::info('Keine passende Mahnstufe gefunden', ['rechnung_id' => $rechnung->id]);
+            // ⭐ Konkreten Grund aus der Diagnose holen
+            $nichtOk = collect($this->diagnose($rechnung)['pruefungen'])->firstWhere('ok', false);
+            $this->letzterFehlergrund = $nichtOk['text'] ?? 'Keine passende Mahnstufe gefunden';
+            Log::info('Keine passende Mahnstufe gefunden', [
+                'rechnung_id' => $rechnung->id,
+                'grund'       => $this->letzterFehlergrund,
+            ]);
             return null;
         }
 
@@ -229,6 +382,7 @@ class MahnungService
             ->exists();
 
         if ($existiert) {
+            $this->letzterFehlergrund = "Mahnung Stufe {$stufe->stufe} existiert bereits";
             Log::info('Mahnung für diese Stufe existiert bereits', [
                 'rechnung_id' => $rechnung->id,
                 'stufe'       => $stufe->stufe,
@@ -238,7 +392,7 @@ class MahnungService
 
         $zahlungsfristTage = MahnungEinstellung::getZahlungsfristTage();
         $faelligAm = $rechnung->rechnungsdatum->copy()->addDays($zahlungsfristTage);
-        $tageUeberfaellig = $faelligAm->diffInDays(now());
+        $tageUeberfaellig = (int) floor($faelligAm->diffInDays(now()->startOfDay()));
 
         // ⭐ Rechnungsbetrag: zahlbetrag berücksichtigt Quellensteuer (Ritenuta) bei Kondominium!
         // Fallback-Kette: zahlbetrag → zahlbar_betrag → brutto_summe → netto_summe
@@ -297,6 +451,12 @@ class MahnungService
                 $mahnung = $this->erstelleMahnung($rechnung);
                 if ($mahnung) {
                     $erstellt[] = $mahnung;
+                } else {
+                    // ⭐ FIX: Früher wurde das still übersprungen → jetzt als Fehler gemeldet
+                    $fehler[] = [
+                        'id'    => $rechnungId,
+                        'grund' => $this->letzterFehlergrund ?? 'Unbekannt',
+                    ];
                 }
             } catch (\Exception $e) {
                 $fehler[] = ['id' => $rechnungId, 'grund' => $e->getMessage()];
