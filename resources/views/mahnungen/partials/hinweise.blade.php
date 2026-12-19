@@ -69,7 +69,7 @@
                     @foreach ($hb['entwuerfe']->take(5) as $m)
                         @php $w = $wer($m->rechnung); @endphp
                         <li class="mb-1">
-                            <a href="{{ $m->rechnung ? route('rechnung.edit', $m->rechnung_id) : '#' }}">{{ $m->rechnungsnummer_anzeige }}</a>
+                            <a href="{{ $m->rechnung ? route('rechnung.edit', $m->rechnung_id) : '#' }}">{{ \App\Services\MahnungService::rechnungsnummer($m->rechnung) }}</a>
                             – <strong>{{ $w['kunde'] }}</strong>
                             @if ($w['gebaeude'])
                                 · <i class="bi bi-building"></i> {{ $w['gebaeude'] }}
@@ -94,7 +94,7 @@
                     @foreach ($hb['unklar'] as $r)
                         @php $w = $wer($r); @endphp
                         <li class="mb-1">
-                            <a href="{{ route('rechnung.edit', $r->id) }}">{{ $r->volle_rechnungsnummer ?? $r->id }}</a>
+                            <a href="{{ route('rechnung.edit', $r->id) }}">{{ \App\Services\MahnungService::rechnungsnummer($r) }}</a>
                             vom {{ $r->rechnungsdatum?->format('d.m.Y') }}
                             – <strong>{{ $w['kunde'] }}</strong>
                             @if ($w['gebaeude'])
@@ -127,7 +127,7 @@
                     @foreach ($hb['ausgeschlossen'] as $r)
                         @php $w = $wer($r); @endphp
                         <li class="mb-1">
-                            <a href="{{ route('rechnung.edit', $r->id) }}">{{ $r->volle_rechnungsnummer ?? $r->id }}</a>
+                            <a href="{{ route('rechnung.edit', $r->id) }}">{{ \App\Services\MahnungService::rechnungsnummer($r) }}</a>
                             vom {{ $r->rechnungsdatum?->format('d.m.Y') }}
                             – <strong>{{ $w['kunde'] }}</strong>
                             @if ($w['gebaeude'])

@@ -77,7 +77,7 @@
                             <tr class="{{ $m->schwere === 'danger' ? 'table-danger' : ($m->schwere === 'warning' ? 'table-warning' : '') }}">
                                 <td>
                                     @if ($m->rechnung)
-                                        <a href="{{ route('rechnung.edit', $m->rechnung_id) }}" target="_blank">{{ $m->rechnungsnummer_anzeige }}</a>
+                                        <a href="{{ route('rechnung.edit', $m->rechnung_id) }}" target="_blank">{{ \App\Services\MahnungService::rechnungsnummer($m->rechnung) }}</a>
                                         <small class="text-muted d-block">{{ $m->rechnung->rechnungsdatum?->format('d.m.Y') }}</small>
                                     @else
                                         <span class="text-muted">Gelöscht</span>

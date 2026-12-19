@@ -90,7 +90,7 @@
                             @endphp
                             <tr class="{{ $r->anzahl_hoechste_stufe >= 3 ? 'table-danger' : '' }}">
                                 <td>
-                                    <a href="{{ route('rechnung.edit', $r->id) }}">{{ $r->volle_rechnungsnummer ?? $r->id }}</a>
+                                    <a href="{{ route('rechnung.edit', $r->id) }}">{{ \App\Services\MahnungService::rechnungsnummer($r) }}</a>
                                     <div class="small text-muted">{{ $r->rechnungsdatum?->format('d.m.Y') }}</div>
                                 </td>
                                 <td>
