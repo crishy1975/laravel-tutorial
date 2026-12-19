@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Carbon;
 use Barryvdh\DomPDF\Facade\Pdf;
 
@@ -126,6 +127,9 @@ class MahnungService
                 
                 // Nächste Mahnstufe ermitteln
                 $rechnung->naechste_mahnstufe = $this->ermittleNaechsteMahnstufe($rechnung);
+                $rechnung->ist_wiederholung = $rechnung->naechste_mahnstufe
+                    ? $this->istWiederholung($rechnung, $rechnung->naechste_mahnstufe)
+                    : false;
                 
                 // E-Mail-Priorität: Postadresse → Rechnungsempfänger
                 $postEmail = $rechnung->gebaeude?->postadresse?->email;
@@ -212,7 +216,22 @@ class MahnungService
             }
         }
 
-        return null; // Keine weitere Mahnstufe verfügbar
+        // ⭐ NEU: Höchste Stufe bereits gesendet → höchste Stufe WIEDERHOLEN
+        // (Wartezeit wird in getUeberfaelligeRechnungen / erstelleMahnung geprüft)
+        $hoechsteAktive = $stufen->sortByDesc('stufe')->first();
+        if ($hoechsteAktive && $hoechsteGesendete >= $hoechsteAktive->stufe) {
+            return $hoechsteAktive;
+        }
+
+        return null; // Nächste Stufe noch nicht erreicht (Tage)
+    }
+
+    /**
+     * ⭐ Ist die Stufe eine Wiederholung (bereits gesendet)?
+     */
+    public function istWiederholung(Rechnung $rechnung, MahnungStufe $stufe): bool
+    {
+        return $stufe->stufe <= Mahnung::hoechsteGesendeteStufeVonRechnung($rechnung->id);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -311,8 +330,8 @@ class MahnungService
             $p[] = ['ok' => false, 'text' => 'Keine aktiven Mahnstufen vorhanden'];
         } elseif ($hoehere->isEmpty()) {
             $p[] = [
-                'ok'   => false,
-                'text' => "Höchste aktive Stufe ({$stufen->max('stufe')}) bereits gesendet – keine weitere Mahnung vorgesehen",
+                'ok'   => true,
+                'text' => "Höchste Stufe ({$stufen->max('stufe')}) bereits gesendet – wird wiederholt (Dauermahnung)",
             ];
         } elseif ($tageUeberfaellig !== null) {
             $naechste = $hoehere->first();
@@ -375,10 +394,30 @@ class MahnungService
             return null;
         }
 
+        // ⭐ Wartezeit seit letzter gesendeter Mahnung (Schutz, auch für Wiederholungen)
+        $wartezeitTage = MahnungEinstellung::getWartezeitZwischenMahnungen();
+        $letzteGesendete = Mahnung::where('rechnung_id', $rechnung->id)
+            ->where('status', 'gesendet')
+            ->orderByDesc('mahndatum')
+            ->first();
+        if ($letzteGesendete && $letzteGesendete->mahndatum) {
+            $seit = (int) floor($letzteGesendete->mahndatum->diffInDays(now()->startOfDay()));
+            if ($seit < $wartezeitTage) {
+                $this->letzterFehlergrund = "Wartezeit: letzte Mahnung vor {$seit} Tag(en), mindestens {$wartezeitTage}";
+                return null;
+            }
+        }
+
         // Prüfen ob diese Stufe schon existiert
+        // ⭐ Bei Wiederholung der höchsten Stufe ist das gewollt → nur Entwürfe blockieren
+        $istWiederholung = $this->istWiederholung($rechnung, $stufe);
         $existiert = Mahnung::where('rechnung_id', $rechnung->id)
             ->where('mahnstufe', $stufe->stufe)
-            ->where('status', '!=', 'storniert')
+            ->when(
+                $istWiederholung,
+                fn($q) => $q->where('status', 'entwurf'),
+                fn($q) => $q->where('status', '!=', 'storniert')
+            )
             ->exists();
 
         if ($existiert) {
@@ -493,6 +532,8 @@ class MahnungService
         $rechnungsempfaenger = $rechnung?->rechnungsempfaenger;
 
         if (!$rechnungsempfaenger) {
+            // ⭐ Fehler am Entwurf vermerken, damit die Entwurfs-Übersicht den Grund zeigt
+            $mahnung->markiereEmailFehler('Kein Rechnungsempfänger gefunden');
             return [
                 'erfolg' => false,
                 'grund'  => 'Kein Rechnungsempfänger gefunden',
@@ -527,6 +568,7 @@ class MahnungService
 
         if (!$profil) {
             Log::error('Kein aktives Unternehmensprofil gefunden');
+            $mahnung->markiereEmailFehler('Kein aktives Unternehmensprofil gefunden');
             return [
                 'erfolg' => false,
                 'grund'  => 'Kein aktives Unternehmensprofil gefunden!',
@@ -537,6 +579,7 @@ class MahnungService
         // 3. SMTP-KONFIGURATION PRÜFEN
         // ──────────────────────────────────────────────────────────────────────────
         if (!$profil->hatSmtpKonfiguration()) {
+            $mahnung->markiereEmailFehler('SMTP nicht konfiguriert (Unternehmensprofil)');
             return [
                 'erfolg' => false,
                 'grund'  => 'SMTP nicht konfiguriert! Bitte im Unternehmensprofil einrichten.',
@@ -577,6 +620,9 @@ class MahnungService
         // 5. PDFs ERSTELLEN
         // ──────────────────────────────────────────────────────────────────────────
         try {
+            // ⭐ Mahndatum = Versanddatum (Wartezeit zählt ab Versand, PDF zeigt heutiges Datum)
+            $mahnung->mahndatum = now();
+
             // Mahnungs-PDF erstellen (ZWEISPRACHIG)
             $mahnungPdfPfad = $this->erstellePdf($mahnung);
             $mahnung->pdf_pfad = $mahnungPdfPfad;
@@ -589,6 +635,7 @@ class MahnungService
                 'mahnung_id' => $mahnung->id,
                 'error'      => $e->getMessage(),
             ]);
+            $mahnung->markiereEmailFehler('PDF-Fehler: ' . $e->getMessage());
             return [
                 'erfolg' => false,
                 'grund'  => 'PDF konnte nicht generiert werden: ' . $e->getMessage(),
@@ -669,6 +716,9 @@ class MahnungService
 
             // Als gesendet markieren (mit Info über Debug)
             $logEmail = $debugMode ? "{$debugEmail} (Test für: {$originalEmail})" : $email;
+            // ⭐ Alte Fehler zurücksetzen
+            $mahnung->email_fehler = false;
+            $mahnung->email_fehler_text = null;
             $mahnung->markiereAlsGesendet('email', $logEmail);
 
             Log::info('Mahnung per E-Mail versendet', [
@@ -877,6 +927,178 @@ class MahnungService
         ];
 
         return str_replace(array_keys($platzhalter), array_values($platzhalter), $betreff);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // ⭐ HANDLUNGSBEDARF: Keine unbezahlte Rechnung darf "verschwinden"
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /**
+     * Ordnet jede unbezahlte, überfällige Rechnung einer Kategorie mit
+     * Hinweis + Aktion zu. Grundlage für Dashboard, Entwürfe- und Stufe-3-Liste.
+     *
+     * Ergebnis-Schlüssel:
+     *  - mahnbar         : Collection<Rechnung>  → Mahnlauf starten
+     *  - entwuerfe       : Collection<Mahnung>   → mit ->hinweis, ->aktion, ->alter_tage, ->schwere
+     *  - dauermahnung    : Collection<Rechnung>  → Stufe 3 gesendet, wird wiederholt
+     *  - ausgeschlossen  : Collection<Rechnung>  → mit ->ausschluss_art, ->ausschluss_grund, ->ausschluss_bis
+     *  - unklar          : Collection<Rechnung>  → mit ->hinweis (Status/Typ/Empfänger prüfen)
+     *  - zaehler         : array
+     */
+    public function getHandlungsbedarf(): array
+    {
+        $heute = now()->startOfDay();
+        $frist = MahnungEinstellung::getZahlungsfristTage();
+        $wartezeit = MahnungEinstellung::getWartezeitZwischenMahnungen();
+        $stichtag = $heute->copy()->subDays($frist)->toDateString();
+
+        $maxStufe = MahnungStufe::getAlleAktiven()->max('stufe');
+
+        // ── Alle unbezahlten, überfälligen Rechnungen (bewusst breit!) ──
+        $offene = Rechnung::with(['rechnungsempfaenger', 'gebaeude.postadresse'])
+            ->whereNotNull('rechnungsdatum')
+            ->where('rechnungsdatum', '<', $stichtag)
+            ->where(fn($q) => $q->whereNull('typ_rechnung')->orWhere('typ_rechnung', '!=', 'gutschrift'))
+            ->where(fn($q) => $q->whereNull('status')->orWhereNotIn('status', ['paid', 'draft', 'storniert', 'cancelled']))
+            ->orderBy('rechnungsdatum')
+            ->get();
+
+        $ids = $offene->pluck('id');
+
+        // Gesendete Mahnungen gebündelt laden
+        $gesendet = Mahnung::whereIn('rechnung_id', $ids)
+            ->where('status', 'gesendet')
+            ->orderBy('mahndatum')
+            ->get()
+            ->groupBy('rechnung_id');
+
+        $rechnungsAusschluesse = MahnungRechnungAusschluss::gueltig()->get()->keyBy('rechnung_id');
+        $kundenAusschluesse = MahnungAusschluss::gueltig()->get()->keyBy('adresse_id');
+
+        $ausgeschlossen = collect();
+        $unklar = collect();
+        $dauermahnung = collect();
+
+        foreach ($offene as $r) {
+            // 1. Ausgeschlossen (bewusst) → trotzdem sichtbar
+            $ra = $rechnungsAusschluesse->get($r->id);
+            $ka = $r->rechnungsempfaenger_id ? $kundenAusschluesse->get($r->rechnungsempfaenger_id) : null;
+            if ($ra || $ka) {
+                $a = $ra ?? $ka;
+                $r->ausschluss_art   = $ra ? 'Rechnung' : 'Kunde';
+                $r->ausschluss_grund = $a->grund;
+                $r->ausschluss_bis   = $a->bis_datum;
+                $r->hinweis = trim(($ra ? 'Rechnung' : 'Kunde') . ' ausgeschlossen'
+                    . ($a->bis_datum ? ' bis ' . $a->bis_datum->format('d.m.Y') : ' – unbegrenzt')
+                    . ($a->grund ? " ({$a->grund})" : ' – kein Grund angegeben!'));
+                $ausgeschlossen->push($r);
+                continue;
+            }
+
+            // 2. Unklar: würde vom Mahnlauf nie erfasst
+            $problem = null;
+            if ($r->status !== 'sent') {
+                $problem = "Status '" . ($r->status ?? 'NULL') . "' – wird nicht gemahnt. Status prüfen (bezahlt? → 'paid')";
+            } elseif ($r->typ_rechnung !== 'rechnung') {
+                $problem = "typ_rechnung '" . ($r->typ_rechnung ?? 'NULL') . "' – wird nicht gemahnt. Typ korrigieren";
+            } elseif (!$r->rechnungsempfaenger_id) {
+                $problem = 'Kein Rechnungsempfänger – Rechnung korrigieren';
+            }
+            if ($problem) {
+                $r->hinweis = $problem;
+                $unklar->push($r);
+                continue;
+            }
+
+            // 3. Dauermahnung: höchste Stufe schon gesendet
+            $g = $gesendet->get($r->id, collect());
+            if ($maxStufe !== null && $g->isNotEmpty() && $g->max('mahnstufe') >= $maxStufe) {
+                $letzte = $g->sortByDesc('mahndatum')->first();
+                $r->anzahl_hoechste_stufe = $g->where('mahnstufe', $maxStufe)->count();
+                $r->erste_hoechste_stufe  = $g->where('mahnstufe', $maxStufe)->min('mahndatum');
+                $r->letzte_mahnung        = $letzte;
+                $r->naechste_moeglich     = $letzte?->mahndatum?->copy()->addDays($wartezeit);
+                $r->hat_offenen_entwurf   = Mahnung::hatOffenenEntwurf($r->id);
+                $r->offener_betrag        = (float) ($r->zahlbetrag ?? $r->zahlbar_betrag ?? $r->brutto_summe ?? 0);
+                $dauermahnung->push($r);
+            }
+        }
+
+        // ── Entwürfe mit Grund + Aktion ──
+        $entwuerfe = Mahnung::with(['rechnung.rechnungsempfaenger', 'rechnung.gebaeude.postadresse', 'stufe'])
+            ->entwurf()
+            ->orderBy('created_at')
+            ->get()
+            ->map(fn($m) => $this->entwurfInfo($m));
+
+        $mahnbar = $this->getMahnbareRechnungen();
+
+        return [
+            'mahnbar'        => $mahnbar,
+            'entwuerfe'      => $entwuerfe,
+            'dauermahnung'   => $dauermahnung,
+            'ausgeschlossen' => $ausgeschlossen,
+            'unklar'         => $unklar,
+            'zaehler'        => [
+                'offen_gesamt'     => $offene->count(),
+                'mahnbar'          => $mahnbar->count(),
+                'entwuerfe'        => $entwuerfe->count(),
+                'entwuerfe_alt'    => $entwuerfe->where('alter_tage', '>=', 3)->count(),
+                'dauermahnung'     => $dauermahnung->count(),
+                'ausgeschlossen'   => $ausgeschlossen->count(),
+                'ohne_grund'       => $ausgeschlossen->filter(fn($r) => empty($r->ausschluss_grund))->count(),
+                'unklar'           => $unklar->count(),
+            ],
+        ];
+    }
+
+    /**
+     * ⭐ Warum steckt ein Entwurf fest – und was ist zu tun?
+     */
+    public function entwurfInfo(Mahnung $m): Mahnung
+    {
+        $r = $m->rechnung;
+        $email = $r?->gebaeude?->postadresse?->email ?: $r?->rechnungsempfaenger?->email;
+
+        $m->alter_tage = (int) floor($m->created_at?->copy()->startOfDay()->diffInDays(now()->startOfDay()) ?? 0);
+        $m->email_ziel = $email;
+
+        if (!$r) {
+            $m->hinweis = 'Rechnung existiert nicht mehr';
+            $m->aktion  = 'Entwurf löschen';
+            $m->schwere = 'danger';
+        } elseif ($r->status === 'paid') {
+            $m->hinweis = 'Rechnung ist inzwischen bezahlt';
+            $m->aktion  = 'Entwurf löschen';
+            $m->schwere = 'success';
+        } elseif ($m->versandart === 'post' || empty($email)) {
+            $m->hinweis = 'Keine E-Mail-Adresse – Postversand nötig';
+            $m->aktion  = 'PDF drucken, per Post senden und „Als Post versendet“ klicken – oder E-Mail bei der Adresse nachtragen';
+            $m->schwere = 'warning';
+        } elseif ($m->email_fehler) {
+            $m->hinweis = 'Versand fehlgeschlagen: ' . ($m->email_fehler_text ?: 'unbekannter Fehler');
+            $m->aktion  = 'Fehler beheben (Adresse/SMTP prüfen) und erneut versenden';
+            $m->schwere = 'danger';
+        } else {
+            $m->hinweis = 'Noch nicht versendet';
+            $m->aktion  = 'Versenden';
+            $m->schwere = $m->alter_tage >= 3 ? 'danger' : 'secondary';
+        }
+
+        return $m;
+    }
+
+    /**
+     * Link zur Rechnung (Route-Name wird automatisch erkannt)
+     */
+    public static function rechnungUrl(int $rechnungId): string
+    {
+        foreach (['rechnungen.edit', 'rechnung.edit', 'rechnungen.show', 'rechnung.show'] as $name) {
+            if (Route::has($name)) {
+                return route($name, $rechnungId);
+            }
+        }
+        return url('/rechnungen/' . $rechnungId . '/edit');
     }
 
     // ═══════════════════════════════════════════════════════════════════════
