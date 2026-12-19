@@ -1089,6 +1089,32 @@ class MahnungService
     }
 
     /**
+     * ⭐ Rechnungsnummer IMMER mit Jahr (z.B. "2026/0054")
+     * Fehlt das Jahr in volle_rechnungsnummer, wird es aus 'jahr' oder dem Rechnungsdatum ergänzt.
+     */
+    public static function rechnungsnummer(?Rechnung $r): string
+    {
+        if (!$r) {
+            return '-';
+        }
+
+        $attr = $r->getAttributes();
+        $nr = (string) ($r->volle_rechnungsnummer ?? $attr['rechnungsnummer'] ?? $attr['laufnummer'] ?? $r->id);
+
+        if (str_contains($nr, '/')) {
+            return $nr;
+        }
+
+        $jahr = $attr['jahr'] ?? $r->rechnungsdatum?->year;
+        if (!$jahr) {
+            return $nr;
+        }
+
+        $lauf = $attr['laufnummer'] ?? $nr;
+        return $jahr . '/' . str_pad((string) $lauf, 4, '0', STR_PAD_LEFT);
+    }
+
+    /**
      * Link zur Rechnung (Route-Name wird automatisch erkannt)
      */
     public static function rechnungUrl(int $rechnungId): string
