@@ -10,6 +10,18 @@
     $hb = $handlungsbedarf ?? app(\App\Services\MahnungService::class)->getHandlungsbedarf();
     $z  = $hb['zaehler'];
     $offen = $z['mahnbar'] + $z['entwuerfe'] + $z['unklar'] + $z['ohne_grund'];
+
+    // ⭐ Rechnungsempfänger + Gebäude (Name + Codex) für die Listen
+    $wer = function ($rechnung) {
+        $g = $rechnung?->gebaeude;
+        $attr  = $g ? $g->getAttributes() : [];   // robust, auch wenn eine Spalte nicht existiert
+        $codex = $attr['codex'] ?? $attr['kodex'] ?? null;
+        $gebaeude = $g ? trim(($attr['gebaeude_name'] ?? '') . ($codex ? " ({$codex})" : '')) : '';
+        return [
+            'kunde'    => $rechnung?->rechnungsempfaenger?->name ?: '–',
+            'gebaeude' => $gebaeude ?: null,
+        ];
+    };
 @endphp
 
 <div class="card mb-4">
@@ -55,9 +67,15 @@
                 </div>
                 <ul class="mb-0 mt-2 small">
                     @foreach ($hb['entwuerfe']->take(5) as $m)
-                        <li>
+                        @php $w = $wer($m->rechnung); @endphp
+                        <li class="mb-1">
                             <a href="{{ $m->rechnung ? route('rechnung.edit', $m->rechnung_id) : '#' }}">{{ $m->rechnungsnummer_anzeige }}</a>
-                            (Stufe {{ $m->mahnstufe }}, seit {{ $m->alter_tage }} Tag(en)): {{ $m->hinweis }}
+                            – <strong>{{ $w['kunde'] }}</strong>
+                            @if ($w['gebaeude'])
+                                · <i class="bi bi-building"></i> {{ $w['gebaeude'] }}
+                            @endif
+                            <br>
+                            <span class="text-muted">Stufe {{ $m->mahnstufe }}, seit {{ $m->alter_tage }} Tag(en):</span> {{ $m->hinweis }}
                         </li>
                     @endforeach
                     @if ($hb['entwuerfe']->count() > 5)
@@ -74,9 +92,16 @@
                 <strong>{{ $z['unklar'] }} unbezahlte Rechnung(en) werden vom Mahnlauf nicht erfasst – bitte korrigieren:</strong>
                 <ul class="mb-0 mt-2 small">
                     @foreach ($hb['unklar'] as $r)
-                        <li>
+                        @php $w = $wer($r); @endphp
+                        <li class="mb-1">
                             <a href="{{ route('rechnung.edit', $r->id) }}">{{ $r->volle_rechnungsnummer ?? $r->id }}</a>
-                            vom {{ $r->rechnungsdatum?->format('d.m.Y') }}: {{ $r->hinweis }}
+                            vom {{ $r->rechnungsdatum?->format('d.m.Y') }}
+                            – <strong>{{ $w['kunde'] }}</strong>
+                            @if ($w['gebaeude'])
+                                · <i class="bi bi-building"></i> {{ $w['gebaeude'] }}
+                            @endif
+                            <br>
+                            <span class="text-muted">{{ $r->hinweis }}</span>
                         </li>
                     @endforeach
                 </ul>
@@ -100,9 +125,16 @@
                 </div>
                 <ul class="mb-0 mt-2 small">
                     @foreach ($hb['ausgeschlossen'] as $r)
-                        <li>
+                        @php $w = $wer($r); @endphp
+                        <li class="mb-1">
                             <a href="{{ route('rechnung.edit', $r->id) }}">{{ $r->volle_rechnungsnummer ?? $r->id }}</a>
-                            vom {{ $r->rechnungsdatum?->format('d.m.Y') }}: {{ $r->hinweis }}
+                            vom {{ $r->rechnungsdatum?->format('d.m.Y') }}
+                            – <strong>{{ $w['kunde'] }}</strong>
+                            @if ($w['gebaeude'])
+                                · <i class="bi bi-building"></i> {{ $w['gebaeude'] }}
+                            @endif
+                            <br>
+                            <span class="text-muted">{{ $r->hinweis }}</span>
                         </li>
                     @endforeach
                 </ul>
