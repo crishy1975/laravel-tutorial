@@ -228,6 +228,7 @@
                             <th>Straße</th>
                             <th style="width: 60px;">Nr.</th>
                             <th>Wohnort</th>
+                            <th>Bemerkung</th>
                             <th style="width: 120px;">Tour(en)</th>
                             <th style="width: 80px;" class="text-center">Rechnung</th>
                             <th style="width: 100px;" class="text-end">Aktionen</th>
@@ -252,6 +253,11 @@
                                 <td>{{ $g->strasse }}</td>
                                 <td>{{ $g->hausnummer }}</td>
                                 <td>{{ $g->wohnort }}</td>
+                                {{-- ⭐ NEU: Bemerkung (gekürzt, voller Text als Tooltip) --}}
+                                <td class="small text-muted bemerkung-cell" title="{{ $g->bemerkung }}"
+                                    style="max-width: 250px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                                    {{ $g->bemerkung ? Str::limit($g->bemerkung, 60) : '' }}
+                                </td>
                                 <td>
                                     @forelse($g->touren ?? [] as $tour)
                                         <span class="badge bg-info text-dark">{{ $tour->name }}</span>
@@ -325,6 +331,13 @@
                                     Keine Adresse
                                 @endif
                             </div>
+
+                            {{-- ⭐ NEU: Bemerkung --}}
+                            @if($g->bemerkung)
+                            <div class="small text-muted fst-italic mb-1 ps-4 text-truncate-2">
+                                <i class="bi bi-chat-left-text"></i> {{ $g->bemerkung }}
+                            </div>
+                            @endif
 
                             {{-- Zeile 3: Tour + Aktionen --}}
                             <div class="d-flex justify-content-between align-items-center ps-4">
@@ -504,6 +517,14 @@
     
     .min-width-0 {
         min-width: 0;
+    }
+
+    /* Bemerkung in Tabelle */
+    .bemerkung-cell {
+        max-width: 250px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     /* Filter Collapse Animation */
