@@ -306,7 +306,7 @@ PFAD:  resources/views/layouts/app.blade.php
                         } catch (\Exception $e) {}
                         @endphp
 
-                        <a class="nav-link dropdown-toggle {{ request()->is('gebaeude*') || request()->is('adresse*') || request()->is('tour*') || request()->is('aenderungsvorschlaege*') ? 'active' : '' }}"
+                        <a class="nav-link dropdown-toggle {{ request()->is('gebaeude*') || request()->is('adresse*') || request()->is('tour*') || request()->is('aenderungsvorschlaege*') || request()->is('abnahme*') ? 'active' : '' }}"
                             href="#" role="button" data-bs-toggle="dropdown">
                             <i class="bi bi-folder"></i> <span class="nav-text-hide-lg">Stamm</span><span class="d-none d-xl-inline">daten</span>
 
@@ -319,6 +319,13 @@ PFAD:  resources/views/layouts/app.blade.php
                             <li>
                                 <a class="dropdown-item {{ request()->is('gebaeude*') && !request()->is('*aenderungsvorschlaege*') ? 'active' : '' }}" href="{{ url('/gebaeude') }}">
                                     <i class="bi bi-building"></i> Gebäude
+                                </a>
+                            </li>
+
+                            {{-- ⭐ NEU: Abnahmeprotokolle --}}
+                            <li>
+                                <a class="dropdown-item {{ request()->is('abnahme*') ? 'active' : '' }}" href="{{ url('/abnahme') }}">
+                                    <i class="bi bi-patch-check"></i> Abnahme
                                 </a>
                             </li>
 
