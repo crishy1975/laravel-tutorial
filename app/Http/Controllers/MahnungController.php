@@ -150,12 +150,26 @@ class MahnungController extends Controller
         ]);
 
         if (count($result['fehler']) > 0) {
+            // ⭐ Gründe direkt anzeigen (gleiche Gründe zusammenfassen)
+            $nummern = Rechnung::whereIn('id', collect($result['fehler'])->pluck('id'))
+                ->get()
+                ->mapWithKeys(fn($r) => [$r->id => $r->volle_rechnungsnummer ?? $r->id]);
+
+            $gruende = collect($result['fehler'])
+                ->groupBy(fn($f) => \Illuminate\Support\Str::limit($f['grund'], 160))
+                ->map(fn($gruppe, $grund) => $grund . ' → ' . $gruppe->map(fn($f) => $nummern[$f['id']] ?? $f['id'])->implode(', '))
+                ->values()
+                ->implode(' | ');
+
+            Log::warning('Mahnlauf: Rechnungen übersprungen', ['fehler' => $result['fehler']]);
+
             return redirect()
-                ->route('mahnungen.versand')
+                ->route($result['anzahl'] > 0 ? 'mahnungen.versand' : 'mahnungen.mahnlauf')
                 ->with('warning', sprintf(
-                    '%d Mahnungen erstellt, %d Fehler aufgetreten.',
+                    '%d Mahnungen erstellt, %d nicht erstellt. Gründe: %s',
                     $result['anzahl'],
-                    count($result['fehler'])
+                    count($result['fehler']),
+                    $gruende
                 ));
         }
 

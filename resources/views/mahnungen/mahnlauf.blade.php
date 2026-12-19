@@ -42,6 +42,16 @@
         </div>
     </div>
 
+    {{-- ⭐ NEU: Meldungen (z.B. Gründe, warum Mahnungen nicht erstellt wurden) --}}
+    @foreach (['success' => 'check-circle', 'warning' => 'exclamation-triangle', 'error' => 'x-circle'] as $typ => $icon)
+        @if (session($typ))
+            <div class="alert alert-{{ $typ === 'error' ? 'danger' : $typ }} alert-dismissible fade show">
+                <i class="bi bi-{{ $icon }}"></i> {{ session($typ) }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        @endif
+    @endforeach
+
     {{-- ⭐ Einstellungen Info-Box --}}
     <div class="alert alert-secondary mb-4">
         <div class="d-flex justify-content-between align-items-center">
