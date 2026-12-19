@@ -1,4 +1,5 @@
 <?php
+// Pfad: app/Http/Controllers/MahnungController.php
 
 namespace App\Http\Controllers;
 
@@ -33,6 +34,8 @@ class MahnungController extends Controller
     {
         $statistiken = $this->service->getStatistiken();
         $bankAktualitaet = $this->service->getBankAktualitaet();
+        // ⭐ Für den Hinweis-Block (mahnungen.partials.hinweise)
+        $handlungsbedarf = $this->service->getHandlungsbedarf();
 
         // Letzte Mahnungen
         $letzteMahnungen = Mahnung::with([
@@ -48,6 +51,7 @@ class MahnungController extends Controller
             'statistiken'      => $statistiken,
             'bankAktualitaet'  => $bankAktualitaet,
             'letzteMahnungen'  => $letzteMahnungen,
+            'handlungsbedarf'  => $handlungsbedarf,
         ]);
     }
 
@@ -288,12 +292,75 @@ class MahnungController extends Controller
         }
     }
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // ⭐ ENTWÜRFE-ÜBERSICHT & STUFE-3-LISTE
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /**
+     * Wo steckt welcher Entwurf – und warum?
+     */
+    public function entwuerfe()
+    {
+        $hb = $this->service->getHandlungsbedarf();
+
+        return view('mahnungen.entwuerfe', [
+            'entwuerfe' => $hb['entwuerfe'],
+            'zaehler'   => $hb['zaehler'],
+        ]);
+    }
+
+    /**
+     * Rechnungen in Stufe 3 (Dauermahnung, wird wiederholt)
+     */
+    public function dauermahnung()
+    {
+        $hb = $this->service->getHandlungsbedarf();
+
+        return view('mahnungen.dauermahnung', [
+            'rechnungen' => $hb['dauermahnung']->sortBy('rechnungsdatum'),
+            'zaehler'    => $hb['zaehler'],
+            'wartezeit'  => MahnungEinstellung::getWartezeitZwischenMahnungen(),
+        ]);
+    }
+
+    /**
+     * Einzelnen Entwurf aus der Übersicht versenden (normales Formular, kein AJAX)
+     */
+    public function entwurfVersenden(Mahnung $mahnung)
+    {
+        if ($mahnung->status !== 'entwurf') {
+            return redirect()->back()->with('error', 'Mahnung ist kein Entwurf mehr.');
+        }
+
+        $result = $this->service->versendeMahnung($mahnung);
+        $nr = $mahnung->rechnungsnummer_anzeige;
+
+        if ($result['erfolg']) {
+            return redirect()->back()->with('success', "Mahnung zu Rechnung {$nr} versendet an {$result['email']}.");
+        }
+        if ($result['post_noetig'] ?? false) {
+            return redirect()->back()->with('warning', "Rechnung {$nr}: keine E-Mail-Adresse – bitte per Post senden.");
+        }
+
+        return redirect()->back()->with('error', "Rechnung {$nr}: Versand fehlgeschlagen – " . ($result['grund'] ?? 'unbekannt'));
+    }
+
     /**
      * Einzelne Mahnung als Post versendet markieren
+     * ⭐ Mahndatum = heute (Wartezeit zählt ab Versand), Fehler zurücksetzen, Log-Eintrag
      */
     public function alsPostVersendet(Mahnung $mahnung)
     {
+        if ($mahnung->status !== 'entwurf') {
+            return redirect()->back()->with('error', 'Mahnung ist kein Entwurf mehr.');
+        }
+
+        $mahnung->mahndatum = now();
+        $mahnung->email_fehler = false;
+        $mahnung->email_fehler_text = null;
         $mahnung->markiereAlsGesendet('post');
+
+        \App\Models\RechnungLog::mahnungVersandt($mahnung->rechnung_id, $mahnung->mahnstufe, 'Per Post');
 
         return redirect()
             ->back()

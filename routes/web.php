@@ -481,12 +481,15 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/ausschluesse/rechnung', [MahnungController::class, 'rechnungAusschliessen'])->name('rechnung.ausschliessen');
         Route::delete('/ausschluesse/rechnung/{rechnung}', [MahnungController::class, 'rechnungAusschlussEntfernen'])->name('rechnung.ausschluss.entfernen');
         Route::get('/api/statistiken', [MahnungController::class, 'apiStatistiken'])->name('api.statistiken');
+        Route::get('/entwuerfe', [MahnungController::class, 'entwuerfe'])->name('entwuerfe');            // ⭐ NEU
+        Route::get('/dauermahnung', [MahnungController::class, 'dauermahnung'])->name('dauermahnung');   // ⭐ NEU
         // Parametrisierte Routen ZULETZT
         Route::get('/{mahnung}', [MahnungController::class, 'show'])->name('show');
         Route::post('/{mahnung}/stornieren', [MahnungController::class, 'stornieren'])->name('stornieren');
         Route::post('/{mahnung}/als-post-versendet', [MahnungController::class, 'alsPostVersendet'])->name('als-post-versendet');
         Route::get('/{mahnung}/pdf', [MahnungController::class, 'downloadPdf'])->name('pdf');
         Route::post('/{mahnung}/versende-einzeln', [MahnungController::class, 'versendeEinzeln'])->name('versende-einzeln');
+        Route::post('/{mahnung}/entwurf-versenden', [MahnungController::class, 'entwurfVersenden'])->name('entwurf.versenden'); // ⭐ NEU
         Route::delete('/{mahnung}', [MahnungController::class, 'destroy'])->name('destroy');
     });
 
