@@ -21,11 +21,27 @@
             <a href="{{ route('mahnungen.historie') }}" class="btn btn-outline-secondary">
                 <i class="bi bi-clock-history"></i> Historie / Storico
             </a>
+            <a href="{{ route('mahnungen.entwuerfe') }}" class="btn btn-outline-secondary">
+                <i class="bi bi-hourglass-split"></i> Entwürfe / Bozze
+            </a>
+            <a href="{{ route('mahnungen.dauermahnung') }}" class="btn btn-outline-danger">
+                <i class="bi bi-exclamation-octagon"></i> Stufe 3
+            </a>
             <a href="{{ route('mahnungen.stufen') }}" class="btn btn-outline-secondary">
                 <i class="bi bi-sliders"></i> Stufen / Livelli
             </a>
         </div>
     </div>
+
+    {{-- ⭐ NEU: Meldungen nach Aktionen (z.B. aus Entwürfe-Übersicht) --}}
+    @foreach (['success' => 'check-circle', 'warning' => 'exclamation-triangle', 'error' => 'x-circle'] as $typ => $icon)
+        @if (session($typ))
+            <div class="alert alert-{{ $typ === 'error' ? 'danger' : $typ }} alert-dismissible fade show">
+                <i class="bi bi-{{ $icon }}"></i> {{ session($typ) }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        @endif
+    @endforeach
 
     {{-- Bank-Aktualitäts-Warnung --}}
     @if($bankAktualitaet['warnung'])
@@ -41,6 +57,9 @@
             </a>
         </div>
     @endif
+
+    {{-- ⭐ NEU: Handlungsbedarf – jede nicht gemahnte unbezahlte Rechnung mit Grund + Aktion --}}
+    @include('mahnungen.partials.hinweise')
 
     {{-- Statistik-Karten --}}
     <div class="row mb-4">
@@ -67,6 +86,9 @@
                         <div class="mt-2">
                             <a href="{{ route('mahnungen.versand') }}" class="btn btn-sm btn-warning">
                                 Versenden / Inviare
+                            </a>
+                            <a href="{{ route('mahnungen.entwuerfe') }}" class="btn btn-sm btn-outline-secondary" title="Warum hängen Entwürfe?">
+                                <i class="bi bi-search"></i>
                             </a>
                         </div>
                     @endif
@@ -135,10 +157,11 @@
                         </div>
                         <div class="d-flex justify-content-between align-items-center p-2 bg-danger bg-opacity-10 rounded">
                             <span>
-                                <i class="bi bi-exclamation-octagon"></i> 
+                                <i class="bi bi-exclamation-octagon"></i>
                                 Letzte Mahnung / Ultimo sollecito
+                                <small class="text-muted">(inkl. Wiederholungen)</small>
                             </span>
-                            <span class="badge bg-danger">{{ $statistiken['nach_stufe'][3] ?? 0 }}</span>
+                            <a href="{{ route('mahnungen.dauermahnung') }}" class="badge bg-danger text-decoration-none">{{ $statistiken['nach_stufe'][3] ?? 0 }}</a>
                         </div>
                     </div>
                 </div>

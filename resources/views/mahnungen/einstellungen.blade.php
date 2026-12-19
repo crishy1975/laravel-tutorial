@@ -133,11 +133,19 @@
                             <strong>Zweite Mahnung möglich</strong><br>
                             <small class="text-muted">Ab Tag {{ $zahlungsfrist + $minTage + $wartezeit }} ({{ $wartezeit }} Tage Wartezeit)</small>
                         </li>
-                        <li class="mb-0">
+                        <li class="mb-2">
                             <strong>Dritte Mahnung möglich</strong><br>
                             <small class="text-muted">Ab Tag {{ $zahlungsfrist + $minTage + $wartezeit * 2 }} (weitere {{ $wartezeit }} Tage)</small>
                         </li>
+                        {{-- ⭐ NEU: Dauermahnung --}}
+                        <li class="mb-0">
+                            <strong>Danach: höchste Stufe wird wiederholt</strong><br>
+                            <small class="text-muted">Alle {{ $wartezeit }} Tage erneut, bis bezahlt oder ausgeschlossen</small>
+                        </li>
                     </ol>
+                    <small class="text-muted d-block mt-2">
+                        Die Tage-Schwellen der einzelnen Stufen (unter „Mahnstufen“) gelten zusätzlich.
+                    </small>
                 </div>
             </div>
 

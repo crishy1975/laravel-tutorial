@@ -161,10 +161,12 @@
                 </div>
                 
                 @if($mitEntwurf->count() > 0)
-                    <div class="alert alert-info py-2 mb-2">
-                        <i class="bi bi-info-circle"></i>
-                        <strong>{{ $mitEntwurf->count() }} Rechnung(en)</strong> 
-                        haben bereits einen Entwurf, der erst versendet werden muss.
+                    <div class="alert alert-warning py-2 mb-2">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        <strong>{{ $mitEntwurf->count() }} Rechnung(en)</strong>
+                        sind durch einen offenen Entwurf blockiert und werden nicht weiter gemahnt.
+                        <a href="{{ route('mahnungen.entwuerfe') }}" class="alert-link">→ Entwürfe prüfen</a>
+                        &nbsp;|&nbsp;
                         <a href="{{ route('mahnungen.versand') }}" class="alert-link">→ Zum Versand</a>
                     </div>
                 @endif
@@ -265,15 +267,23 @@
                                     </td>
                                     <td>
                                         @if($hatEntwurf)
-                                            <a href="{{ route('mahnungen.show', $rechnung->offener_entwurf->id) }}" 
-                                               class="badge bg-info text-decoration-none">
-                                                <i class="bi bi-pencil"></i> Entwurf
+                                            <a href="{{ route('mahnungen.entwuerfe') }}"
+                                               class="badge bg-warning text-dark text-decoration-none" title="Entwurf blockiert – prüfen">
+                                                <i class="bi bi-pencil"></i> Entwurf offen
                                             </a>
                                         @elseif($rechnung->naechste_mahnstufe)
                                             <span class="badge {{ $rechnung->naechste_mahnstufe->badge_class ?? 'bg-secondary' }}">
                                                 <i class="bi {{ $rechnung->naechste_mahnstufe->icon ?? 'bi-envelope' }}"></i>
                                                 Stufe {{ $rechnung->naechste_mahnstufe->stufe }}
                                             </span>
+                                            @if($rechnung->ist_wiederholung ?? false)
+                                                <span class="badge bg-dark" title="Höchste Stufe wird wiederholt">
+                                                    <i class="bi bi-arrow-repeat"></i> Wiederholung
+                                                </span>
+                                            @endif
+                                            @if(!$istMahnbar && $grundNichtMahnbar)
+                                                <small class="text-muted d-block">{{ $grundNichtMahnbar }}</small>
+                                            @endif
                                         @elseif($grundNichtMahnbar)
                                             <span class="badge bg-secondary" title="{{ $grundNichtMahnbar }}">
                                                 <i class="bi bi-clock"></i> {{ $grundNichtMahnbar }}
