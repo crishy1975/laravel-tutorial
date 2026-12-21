@@ -14,7 +14,7 @@
                 </p>
             @endif
         </div>
-        <a href="{{ route('messungen.index') }}" class="btn btn-outline-secondary">
+        <a href="{{ $zurueckUrl }}" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left"></i>
             <span class="d-none d-sm-inline">Zurück</span>
         </a>

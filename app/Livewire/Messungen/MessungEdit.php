@@ -15,6 +15,7 @@ class MessungEdit extends Component
     public ?Messung $messung = null;
     public bool $isNew = false;
     public ?string $kodex = null;
+    public ?string $herkunftUrl = null;   // Seite, von der man kam (für Zurück/Speichern)
 
     // Formular-Felder
     public $cIM_CODICE = '';
@@ -70,6 +71,12 @@ class MessungEdit extends Component
 
     public function mount($id = null, $kodex = null)
     {
+        // Herkunft merken (nur eigene Seiten, nicht diese selbst)
+        $vorher = url()->previous();
+        if ($vorher && str_starts_with($vorher, url('/')) && $vorher !== url()->current()) {
+            $this->herkunftUrl = $vorher;
+        }
+
         if ($id) {
             $this->messung = Messung::findOrFail($id);
             $this->isNew = false;
@@ -83,6 +90,10 @@ class MessungEdit extends Component
             if ($kodex) {
                 $this->cIM_CODICE = $kodex;
                 $this->loadAnlageInfo();
+                // Name aus der Anlage vorbelegen
+                if ($this->anlageInfo && !$this->cIM_NAME) {
+                    $this->cIM_NAME = (string) ($this->anlageInfo['name'] ?? '');
+                }
             }
         }
     }
@@ -297,7 +308,7 @@ class MessungEdit extends Component
             session()->flash('success', trim(
                 ($this->isNew ? 'Messung wurde erstellt.' : 'Messung wurde aktualisiert.') . ' ' . $messung->speicherHinweis()
             ));
-            return redirect()->route('messungen.index');
+            return $this->zurueck();
 
         } catch (\Illuminate\Database\QueryException $e) {
             Log::error('DB-Fehler beim Messung speichern', [
@@ -347,7 +358,27 @@ class MessungEdit extends Component
             session()->flash('success', 'Messung wurde gelöscht.');
         }
 
-        return redirect()->route('messungen.index');
+        return $this->zurueck();
+    }
+
+    /**
+     * Zurück dorthin, woher man kam: von der Anlage → Anlage, sonst Messungsliste.
+     */
+    protected function zurueck()
+    {
+        return redirect()->to($this->zurueckUrl);
+    }
+
+    /**
+     * Ziel für den "Zurück"-Button in der Ansicht.
+     */
+    public function getZurueckUrlProperty(): string
+    {
+        if ($this->herkunftUrl) {
+            return $this->herkunftUrl;
+        }
+        // Neue Messung von einer Anlage aus → zurück zur Anlage
+        return $this->kodex ? route('messungen.anlagen.edit', $this->kodex) : route('messungen.index');
     }
 
     public function getBrennstoffeProperty()
@@ -368,6 +399,7 @@ class MessungEdit extends Component
         return view('livewire.messungen.messung-edit', [
             'brennstoffe' => $this->brennstoffe,
             'wirkungsgrad' => $this->wirkungsgrad,
+            'zurueckUrl' => $this->zurueckUrl,
         ]);
     }
 }

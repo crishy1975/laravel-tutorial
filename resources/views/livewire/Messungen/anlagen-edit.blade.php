@@ -197,13 +197,16 @@
                 <div class="card shadow-sm">
                     <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center">
                         <h6 class="mb-0"><i class="bi bi-speedometer2"></i> Messungen</h6>
-                        {{-- TODO: route('messungen.neu', $Feld_a) wenn Komponente erstellt --}}
-                        <a href="{{ route('messungen.anlagen.edit', $Feld_a) }}" class="btn btn-success btn-sm">
+                        <a href="{{ route('messungen.neu', $Feld_a) }}" class="btn btn-success btn-sm" title="Neue Messung für diese Anlage">
                             <i class="bi bi-plus-lg"></i>
                         </a>
                     </div>
                     @php
-                        $messungen = $anlage->messungen()->orderByDesc('cMIS_DATA')->take(10)->get();
+                        // nach echtem Datum sortieren (cMIS_DATA = ddmmyyyy, Textsortierung wäre falsch)
+                        $messungen = $anlage->messungen()
+                            ->orderByRaw("STR_TO_DATE(cMIS_DATA, '%d%m%Y') DESC")
+                            ->orderBy('cMIS_ORA', 'desc')
+                            ->take(10)->get();
                     @endphp
                     @if($messungen->isEmpty())
                         <div class="card-body text-center py-4">
@@ -213,10 +216,16 @@
                     @else
                         <div class="list-group list-group-flush">
                             @foreach($messungen as $messung)
-                                <div class="list-group-item px-3 py-2 {{ $messung->strEsito === '0' ? 'list-group-item-danger' : '' }}">
+                                <a href="{{ route('messungen.edit', $messung->id) }}"
+                                   class="list-group-item list-group-item-action px-3 py-2 {{ $messung->strEsito === '0' ? 'list-group-item-danger' : '' }}"
+                                   title="Messung öffnen">
                                     <div class="d-flex justify-content-between align-items-center mb-1">
                                         <span class="small fw-semibold">
                                             <i class="bi bi-calendar3"></i> {{ $messung->cMIS_DATA2 }}
+                                            <span class="text-muted fw-normal">· St. {{ $messung->cMIS_STADIO }}</span>
+                                            @if($messung->exported_at)
+                                                <i class="bi bi-envelope-check text-success" title="ans Amt exportiert"></i>
+                                            @endif
                                         </span>
                                         @if($messung->strEsito === '1')
                                             <span class="badge bg-success">positiv</span>
@@ -231,7 +240,7 @@
                                             NOx: <strong>{{ $messung->cMIS_BIOSSIDO_AZOTO ?: '-' }}</strong>
                                         </span>
                                     </div>
-                                </div>
+                                </a>
                             @endforeach
                         </div>
                     @endif
