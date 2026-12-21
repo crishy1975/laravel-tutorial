@@ -258,7 +258,11 @@ class AmtFehlendeImport extends Component
         return 'nachgereicht';
     }
 
-    public function render()
+    /**
+     * Tabelle berechnen (gemeinsam für Anzeige und Excel-Export).
+     * Berücksichtigt Karten-Filter, Suche und Sortierung.
+     */
+    protected function berechneTabelle(): array
     {
         $svc = app(AmtFehlendeService::class);
         $listenInfo = $this->jahr ? AmtFehlend::listenInfo((int) $this->jahr) : null;
@@ -320,6 +324,209 @@ class AmtFehlendeImport extends Component
         } else {
             $spalten = array_keys(array_filter($this->zuordnung, fn($v) => $v !== '' && $v !== null));
         }
+
+        return compact('modus', 'zaehler', 'sichtbar', 'spalten', 'stand', 'listenInfo');
+    }
+
+    // ─────────────── Excel-Export ───────────────
+
+    /**
+     * Die angezeigte Tabelle (mit Filter, Suche, Sortierung) als farbige Excel-Datei.
+     */
+    public function exportXls()
+    {
+        ['modus' => $modus, 'zaehler' => $zaehler, 'sichtbar' => $sichtbar,
+         'spalten' => $spalten, 'stand' => $stand, 'listenInfo' => $listenInfo] = $this->berechneTabelle();
+
+        if (empty($sichtbar)) {
+            $this->errorMessage = 'Keine Zeilen für den Export.';
+            return null;
+        }
+
+        $felder = AmtFehlendeService::FELDER;
+        $Fill = \PhpOffice\PhpSpreadsheet\Style\Fill::class;
+        $Border = \PhpOffice\PhpSpreadsheet\Style\Border::class;
+        $Coord = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::class;
+        $TEXT = \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING;
+
+        // Farben (wie auf der Seite)
+        $zeilenFarbe = [
+            'messen'       => 'F8D7DA',  // rot
+            'export'       => 'FFF3CD',  // gelb
+            'pruefen'      => 'D6D8DB',  // grau
+            'nachgereicht' => 'D1ECF1',  // hellblau
+            'ohne_anlage'  => 'EEEEEE',  // hellgrau
+        ];
+        $hinweisFarbe = [
+            'messen'       => ['DC3545', 'FFFFFF'],
+            'export'       => ['FFC107', '000000'],
+            'pruefen'      => ['212529', 'FFFFFF'],
+            'nachgereicht' => ['0DCAF0', '000000'],
+            'ohne_anlage'  => ['6C757D', 'FFFFFF'],
+        ];
+        $hinweisText = [
+            'messen' => 'messen', 'export' => 'exportieren', 'pruefen' => 'prüfen',
+            'nachgereicht' => 'nachgereicht', 'ohne_anlage' => 'Anlage fehlt bei uns',
+        ];
+
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Amt-Liste ' . $this->jahr);
+        $spreadsheet->getDefaultStyle()->getFont()->setName('Calibri')->setSize(10);
+
+        // ── Kopf: Zeile 1 Gruppen, Zeile 2 Spalten ──
+        $unsere = ['Bem.', "Messung {$this->jahr}", 'Stadio', 'Ergebnis', 'Exportiert am', 'Hinweis'];
+        $nLand = count($spalten);
+        $nGesamt = $nLand + count($unsere);
+        $col = fn(int $i) => $Coord::stringFromColumnIndex($i);   // 1-basiert
+        $landEnde = $col($nLand);
+        $unsereStart = $col($nLand + 1);
+        $ende = $col($nGesamt);
+
+        $sheet->setCellValue('A1', 'Liste vom Land');
+        $sheet->mergeCells("A1:{$landEnde}1");
+        $sheet->setCellValue("{$unsereStart}1", "Unsere Daten {$this->jahr}");
+        $sheet->mergeCells("{$unsereStart}1:{$ende}1");
+        $sheet->getStyle("A1:{$landEnde}1")->getFill()->setFillType($Fill::FILL_SOLID)->getStartColor()->setRGB('F1AEB5');
+        $sheet->getStyle("{$unsereStart}1:{$ende}1")->getFill()->setFillType($Fill::FILL_SOLID)->getStartColor()->setRGB('9EC5FE');
+        $sheet->getStyle("A1:{$ende}1")->getFont()->setBold(true)->setSize(11);
+        $sheet->getStyle("A1:{$ende}1")->getAlignment()->setHorizontal('center');
+
+        $kopf = array_merge(array_map(fn($f) => $felder[$f]['label'], $spalten), $unsere);
+        $sheet->fromArray($kopf, null, 'A2');
+        $sheet->getStyle("A2:{$landEnde}2")->getFill()->setFillType($Fill::FILL_SOLID)->getStartColor()->setRGB('F8D7DA');
+        $sheet->getStyle("{$unsereStart}2:{$ende}2")->getFill()->setFillType($Fill::FILL_SOLID)->getStartColor()->setRGB('CFE2FF');
+        $sheet->getStyle("A2:{$ende}2")->getFont()->setBold(true);
+        $sheet->getStyle("A2:{$ende}2")->getBorders()->getBottom()->setBorderStyle($Border::BORDER_MEDIUM);
+
+        // ── Daten ──
+        $z = 3;
+        foreach ($sichtbar as $r) {
+            $kat = $r['_kategorie'];
+            $werte = [];
+            foreach ($spalten as $feld) {
+                $werte[] = $feld === 'letzte_messung_amt'
+                    ? ($r['letzte_messung_amt'] ? \Carbon\Carbon::parse($r['letzte_messung_amt'])->format('d.m.Y') : '')
+                    : ($r[$feld] ?? '');
+            }
+            $werte[] = (string) ($r['bemerkung'] ?? '');
+            $werte[] = $r['messung_datum'] ?? '';
+            $werte[] = $r['stadio'] ?? '';
+            $werte[] = ($r['ergebnis'] ?? null) === '1' ? 'positiv' : (($r['ergebnis'] ?? null) === '0' ? 'negativ' : '');
+            $werte[] = $r['exportiert_am'] ?? '';
+            $werte[] = $hinweisText[$kat] ?? '';
+
+            $sheet->fromArray($werte, null, 'A' . $z);
+
+            // CODE + Bemerkung als Text (keine Zahl, führende Nullen bleiben)
+            $codeIdx = array_search('anlagencode', $spalten, true);
+            if ($codeIdx !== false) {
+                $sheet->setCellValueExplicit($col($codeIdx + 1) . $z, (string) $r['anlagencode'], $TEXT);
+            }
+            $sheet->setCellValueExplicit($col($nLand + 1) . $z, (string) ($r['bemerkung'] ?? ''), $TEXT);
+
+            // Zeilenfarbe nach Hinweis
+            $sheet->getStyle("A{$z}:{$ende}{$z}")->getFill()->setFillType($Fill::FILL_SOLID)
+                ->getStartColor()->setRGB($zeilenFarbe[$kat] ?? 'FFFFFF');
+
+            // Hinweis-Zelle kräftig
+            [$bg, $fg] = $hinweisFarbe[$kat] ?? ['FFFFFF', '000000'];
+            $hz = $ende . $z;
+            $sheet->getStyle($hz)->getFill()->getStartColor()->setRGB($bg);
+            $sheet->getStyle($hz)->getFont()->setBold(true)->getColor()->setRGB($fg);
+
+            // Ergebnis grün/rot
+            $ez = $col($nLand + 4) . $z;
+            if (($r['ergebnis'] ?? null) === '1') {
+                $sheet->getStyle($ez)->getFill()->getStartColor()->setRGB('D1E7DD');
+                $sheet->getStyle($ez)->getFont()->setBold(true)->getColor()->setRGB('0F5132');
+            } elseif (($r['ergebnis'] ?? null) === '0') {
+                $sheet->getStyle($ez)->getFill()->getStartColor()->setRGB('DC3545');
+                $sheet->getStyle($ez)->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+            }
+
+            // Bemerkung fett
+            $sheet->getStyle($col($nLand + 1) . $z)->getFont()->setBold(true);
+            $z++;
+        }
+        $letzte = $z - 1;
+
+        // ── Formatierung ──
+        $sheet->getStyle("A2:{$ende}{$letzte}")->getBorders()->getAllBorders()
+            ->setBorderStyle($Border::BORDER_THIN)->getColor()->setRGB('BBBBBB');
+        // Trennlinie zwischen Land und unseren Daten
+        $sheet->getStyle("{$landEnde}1:{$landEnde}{$letzte}")->getBorders()->getRight()->setBorderStyle($Border::BORDER_MEDIUM);
+        // zentrierte Spalten
+        foreach (['leistung', 'baujahr', 'letzte_messung_amt'] as $f) {
+            $i = array_search($f, $spalten, true);
+            if ($i !== false) {
+                $sheet->getStyle($col($i + 1) . "2:" . $col($i + 1) . $letzte)->getAlignment()->setHorizontal('center');
+            }
+        }
+        $sheet->getStyle("{$unsereStart}2:{$ende}{$letzte}")->getAlignment()->setHorizontal('center');
+
+        for ($i = 1; $i <= $nGesamt; $i++) {
+            $sheet->getColumnDimension($col($i))->setAutoSize(true);
+        }
+        $sheet->freezePane('B3');
+        $sheet->setAutoFilter("A2:{$ende}{$letzte}");
+
+        // Drucken: Querformat, auf Seitenbreite, Kopf wiederholen
+        $sheet->getPageSetup()
+            ->setOrientation(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::ORIENTATION_LANDSCAPE)
+            ->setPaperSize(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::PAPERSIZE_A4)
+            ->setFitToWidth(1)->setFitToHeight(0)
+            ->setRowsToRepeatAtTopByStartAndEnd(1, 2);
+
+        // ── Blatt 2: Zusammenfassung + Legende ──
+        $info = $spreadsheet->createSheet();
+        $info->setTitle('Info');
+        $stand = $listenInfo['stand'] ?? null;
+        $info->fromArray([
+            ['Amt-Liste fehlende Messungen ' . $this->jahr],
+            [],
+            ['Stand der Liste', $modus === 'liste' ? ($stand?->format('d.m.Y') ?? '—') : ($this->stand ? \Carbon\Carbon::parse($this->stand)->format('d.m.Y') : '—')],
+            ['Quelle', $modus === 'liste' ? ($listenInfo['datei'] ?? '') : (string) $this->dateiname],
+            ['Exportiert', now('Europe/Rome')->format('d.m.Y H:i')],
+            ['Zeilen im Export', count($sichtbar) . ' von ' . $zaehler['alle']],
+            ['Filter', $hinweisText[$this->ansicht] ?? 'Alle'],
+            ['Suche', $this->suche ?: '—'],
+            [],
+            ['Hinweis', 'Anzahl', 'Bedeutung'],
+            ['messen', $zaehler['messen'], 'Auf der Amt-Liste, bei uns keine Messung im Jahr'],
+            ['exportieren', $zaehler['export'], 'Gemessen, aber noch nicht ans Amt exportiert'],
+            ['prüfen', $zaehler['pruefen'], 'Vor Erstellung der Liste exportiert, vom Amt nicht übernommen'],
+            ['nachgereicht', $zaehler['nachgereicht'], 'Nach Erstellung der Liste exportiert'],
+            ['Anlage fehlt bei uns', $zaehler['ohne_anlage'], 'CODE existiert nicht in unserer Anlagenliste'],
+        ], null, 'A1');
+        $info->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+        $info->getStyle('A3:A8')->getFont()->setBold(true);
+        $info->getStyle('A10:C10')->getFont()->setBold(true);
+        foreach (['messen' => 11, 'export' => 12, 'pruefen' => 13, 'nachgereicht' => 14, 'ohne_anlage' => 15] as $kat => $zeile) {
+            [$bg, $fg] = $hinweisFarbe[$kat];
+            $info->getStyle("A{$zeile}")->getFill()->setFillType($Fill::FILL_SOLID)->getStartColor()->setRGB($bg);
+            $info->getStyle("A{$zeile}")->getFont()->setBold(true)->getColor()->setRGB($fg);
+            $info->getStyle("B{$zeile}:C{$zeile}")->getFill()->setFillType($Fill::FILL_SOLID)->getStartColor()->setRGB($zeilenFarbe[$kat]);
+        }
+        foreach (['A', 'B', 'C'] as $c) {
+            $info->getColumnDimension($c)->setAutoSize(true);
+        }
+        $spreadsheet->setActiveSheetIndex(0);
+
+        $dateiname = 'Amt-Liste_fehlende_' . $this->jahr . '_' . now('Europe/Rome')->format('Y-m-d_Hi') . '.xlsx';
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet))->save('php://output');
+        }, $dateiname, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    public function render()
+    {
+        $svc = app(AmtFehlendeService::class);
+        ['modus' => $modus, 'zaehler' => $zaehler, 'sichtbar' => $sichtbar,
+         'spalten' => $spalten, 'listenInfo' => $listenInfo] = $this->berechneTabelle();
 
         return view('livewire.messungen.amt-fehlende-import', [
             'modus'      => $modus,
