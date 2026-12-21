@@ -219,7 +219,7 @@ class AmtFehlendeService
         $zugeordnet = array_filter($zuordnung, fn($v) => $v !== '');
         foreach ($kopf as $i => $titel) {
             if ($titel !== '' && !in_array((string) $i, $zugeordnet, true)) {
-                $zweifel[] = "Spalte „{$titel}“ ist unbekannt – bitte zuordnen oder auf „ignorieren“ lassen.";
+                $zweifel[] = "Spalte „{$titel}“ ist unbekannt – sie wird ignoriert, außer du ordnest sie unten einem Feld zu.";
             }
         }
 
@@ -281,24 +281,29 @@ class AmtFehlendeService
     // ─────────────────────────── 4. Abgleich ────────────────────────────
 
     /**
-     * Ergänzt pro Zeile: feld_a, anlage_name, anlage_status, messung_datum, exportiert_am.
+     * Ergänzt pro Zeile: feld_a, anlage_name, anlage_status, bemerkung,
+     * messung_datum, messung_id, ergebnis, stadio, anzahl, exportiert_am.
      */
     public function abgleichen(array $rows, int $jahr): array
     {
         $anlagen = Impianto::query()
-            ->get(['Feld_a', 'Feld_w', 'Feld_x'])
+            ->get(['Feld_a', 'Feld_w', 'Feld_x', 'bemerkung'])
             ->keyBy(fn($a) => AmtFehlend::normalisiereCode($a->Feld_a));
 
         $messungen = Messung::query()
             ->whereRaw('RIGHT(cMIS_DATA, 4) = ?', [(string) $jahr])
             ->orderByRaw("STR_TO_DATE(cMIS_DATA, '%d%m%Y') ASC")
             ->orderBy('cMIS_ORA')
-            ->get(['id', 'cIM_CODICE', 'cMIS_DATA2', 'exported_at']);
+            ->get(['id', 'cIM_CODICE', 'cMIS_DATA2', 'cMIS_STADIO', 'strEsito', 'exported_at']);
 
         $proAnlage = [];
         foreach ($messungen as $m) {
             $k = AmtFehlend::normalisiereCode($m->cIM_CODICE);
             $proAnlage[$k]['letzte'] = $m->cMIS_DATA2;
+            $proAnlage[$k]['id'] = $m->id;
+            $proAnlage[$k]['esito'] = $m->strEsito;
+            $proAnlage[$k]['stadio'] = $m->cMIS_STADIO;
+            $proAnlage[$k]['anzahl'] = ($proAnlage[$k]['anzahl'] ?? 0) + 1;
             if ($m->exported_at && (!isset($proAnlage[$k]['export']) || $m->exported_at > $proAnlage[$k]['export'])) {
                 $proAnlage[$k]['export'] = $m->exported_at;
             }
@@ -309,7 +314,12 @@ class AmtFehlendeService
             $r['feld_a']        = $a?->Feld_a;
             $r['anlage_name']   = $a?->Feld_w;
             $r['anlage_status'] = $a?->Feld_x;
+            $r['bemerkung']     = $a?->bemerkung;
             $r['messung_datum'] = $proAnlage[$r['anlagencode']]['letzte'] ?? null;
+            $r['messung_id']    = $proAnlage[$r['anlagencode']]['id'] ?? null;
+            $r['ergebnis']      = $proAnlage[$r['anlagencode']]['esito'] ?? null;
+            $r['stadio']        = $proAnlage[$r['anlagencode']]['stadio'] ?? null;
+            $r['anzahl']        = $proAnlage[$r['anlagencode']]['anzahl'] ?? 0;
             $r['exportiert_am'] = isset($proAnlage[$r['anlagencode']]['export'])
                 ? Carbon::parse($proAnlage[$r['anlagencode']]['export'])->format('d.m.Y')
                 : null;
