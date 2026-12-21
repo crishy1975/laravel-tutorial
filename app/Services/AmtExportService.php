@@ -1,4 +1,5 @@
 <?php
+// app/Services/AmtExportService.php
 
 namespace App\Services;
 
@@ -69,7 +70,7 @@ class AmtExportService
             );
         }
 
-        $brennstoffCode = $this->getBrennstoffAmtCode($m->cMIS_COMBUSTIBILE);
+        $brennstoffCode = $this->brennstoffCodeFuer($m);
 
         // Datum: in DB liegt cMIS_DATA als "ddMMyyyy" (8 Zeichen) → direkt übernehmen
         $datum = $this->normalizeDatum($m->cMIS_DATA);
@@ -90,7 +91,7 @@ class AmtExportService
             . $this->formatDecimal($m->cMIS_PERD_FUMI, 2, 1)            // 42-45
             . sprintf('%03d', (int) ($m->cMIS_T_LIQ_CONV ?: 0))         // 46-48
             . sprintf('%01d', (int) ($m->cMIS_IND_OPACITA ?: 0))        // 49
-            . sprintf('%01d', (int) ($m->cMIS_TRACCE_OLEO ?: 0))        // 50
+            . $this->oelderivateFuer($m)                                // 50
             . sprintf('%08d', (int) ($m->cMIS_CONSUMO ?: 0));          // 51-58
 
         if (strlen($line) !== self::ZEILEN_LAENGE) {
@@ -148,10 +149,13 @@ class AmtExportService
             $errors[] = "Esito '{$m->strEsito}' muss 0 oder 1 sein";
         }
 
-        // COMBUSTIBILE: mappable auf Amt-Code
-        $brennstoffCode = $this->getBrennstoffAmtCode($m->cMIS_COMBUSTIBILE);
-        if ($brennstoffCode < 0 || $brennstoffCode > 9) {
-            $errors[] = "Brennstoff '{$m->cMIS_COMBUSTIBILE}' liefert ungültigen Amt-Code {$brennstoffCode}";
+        // COMBUSTIBILE: muss ein gültiger Amt-Code sein (1/3/6/7) – 0 wird vom Amt nicht gelesen!
+        $brennstoffCode = $this->brennstoffCodeFuer($m);
+        if (!in_array($brennstoffCode, [1, 3, 6, 7], true)) {
+            $errors[] = sprintf(
+                "Brennstoff fehlt oder unbekannt (ID '%s', Nr. '%s', Text '%s') – Amt-Code wäre %d",
+                $m->cMIS_COMBUSTIBILE, $m->cMIS_COMBUSTIBILE_N, $m->cMIS_COMBUSTIBILE_P, $brennstoffCode
+            );
         }
 
         // T_GAS_COMB (Abgastemperatur): 10-500°C
@@ -190,11 +194,12 @@ class AmtExportService
         if ($co2 < 0 || $co2 > 99.9) {
             $errors[] = "CO2 '{$m->cMIS_ANIDRIDE_CARBONICA}' außerhalb 0,0-99,9 %";
         } else {
-            $co2Max = $this->getCo2Max($m->cMIS_COMBUSTIBILE);
+            $fuel = Messung::ermittleBrennstoffId($m->cMIS_COMBUSTIBILE, $m->cMIS_COMBUSTIBILE_N, $m->cMIS_COMBUSTIBILE_P);
+            $co2Max = $this->getCo2Max($fuel);
             if ($co2Max > 0 && $co2 > $co2Max) {
                 $errors[] = sprintf(
                     "CO2 %.1f %% übersteigt CO2max %.1f %% für Brennstoff %s",
-                    $co2, $co2Max, $m->cMIS_COMBUSTIBILE
+                    $co2, $co2Max, $fuel
                 );
             }
         }
@@ -218,9 +223,10 @@ class AmtExportService
             $errors[] = "Rußzahl '{$m->cMIS_IND_OPACITA}' außerhalb 0-9";
         }
 
-        // TRACCE_OLEO: 0 oder 1
-        $oel = (int) ($m->cMIS_TRACCE_OLEO ?: 0);
-        if (!in_array($oel, [0, 1], true)) {
+        // TRACCE_OLEO: wird beim Export aus dem Brennstoff abgeleitet (siehe oelderivateFuer),
+        // leer = nein. Nur unsinnige Werte sind ein Fehler.
+        $oelRoh = trim((string) $m->cMIS_TRACCE_OLEO);
+        if ($oelRoh !== '' && !in_array($oelRoh, ['0', '1'], true)) {
             $errors[] = "Ölspuren '{$m->cMIS_TRACCE_OLEO}' muss 0 oder 1 sein";
         }
 
@@ -521,6 +527,30 @@ class AmtExportService
         }
 
         return $corrections;
+    }
+
+    /**
+     * Amt-Code des Brennstoffs einer Messung (aus ID, sonst Text, sonst Nummer).
+     * 0 = unbekannt → Messung ist ungültig und wird nicht exportiert.
+     */
+    public function brennstoffCodeFuer(Messung $m): int
+    {
+        $fuel = Messung::ermittleBrennstoffId($m->cMIS_COMBUSTIBILE, $m->cMIS_COMBUSTIBILE_N, $m->cMIS_COMBUSTIBILE_P);
+        return $fuel ? $this->getBrennstoffAmtCode($fuel) : 0;
+    }
+
+    /**
+     * Ölderivate für die Exportzeile: '0' = ja, '1' = nein.
+     * Nur bei Heizöl kann "ja" vorkommen; bei Gas/Flüssiggas/Pellets/Holz immer "nein".
+     * Leer = "nein" (früher wurde leer fälschlich zu 0 = ja).
+     */
+    public function oelderivateFuer(Messung $m): string
+    {
+        $fuel = Messung::ermittleBrennstoffId($m->cMIS_COMBUSTIBILE, $m->cMIS_COMBUSTIBILE_N, $m->cMIS_COMBUSTIBILE_P);
+        if (!$fuel || !in_array($fuel, Messung::OEL_BRENNSTOFFE, true)) {
+            return '1';
+        }
+        return trim((string) $m->cMIS_TRACCE_OLEO) === '0' ? '0' : '1';
     }
 
     /**

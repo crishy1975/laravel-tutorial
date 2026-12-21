@@ -79,6 +79,30 @@ class Messung extends Model
                 }
             }
 
+            // 0b) Brennstoff nie leer: aus ID, Nummer oder Text ermitteln
+            //     und Nummer + Text immer passend zur ID setzen.
+            $fuel = self::ermittleBrennstoffId($m->cMIS_COMBUSTIBILE, $m->cMIS_COMBUSTIBILE_N, $m->cMIS_COMBUSTIBILE_P);
+            if ($fuel) {
+                if ((string) $m->cMIS_COMBUSTIBILE !== $fuel) {
+                    $m->cMIS_COMBUSTIBILE = $fuel;
+                }
+                if ((string) $m->cMIS_COMBUSTIBILE_N !== (string) self::BRENNSTOFFE[$fuel]['nr']) {
+                    $m->cMIS_COMBUSTIBILE_N = self::BRENNSTOFFE[$fuel]['nr'];
+                }
+                if ((string) $m->cMIS_COMBUSTIBILE_P !== self::BRENNSTOFFE[$fuel]['text']) {
+                    $m->cMIS_COMBUSTIBILE_P = self::BRENNSTOFFE[$fuel]['text'];
+                }
+            }
+
+            // 0c) Ölderivate: leer → nein ('1'); bei Gas/Flüssiggas/Pellets/Holz immer nein.
+            //     (DB: '0' = ja, '1' = nein)
+            $oel = trim((string) $m->cMIS_TRACCE_OLEO);
+            if ($oel !== '0' && $oel !== '1') {
+                $m->cMIS_TRACCE_OLEO = '1';
+            } elseif ($oel === '0' && $fuel && !in_array($fuel, self::OEL_BRENNSTOFFE, true)) {
+                $m->cMIS_TRACCE_OLEO = '1';
+            }
+
             // 1) Stadio 0 gibt es nicht – das Land liest solche Messungen nicht.
             [$stadio, $korrigiert] = self::normalisiereStadio($m->cMIS_STADIO);
             if ($korrigiert) {
@@ -218,7 +242,53 @@ class Messung extends Model
     }
 
     /**
-     * Brennstoff-Mapping
+     * Brennstoffe, bei denen Ölderivate überhaupt vorkommen können.
+     * Bei allen anderen (Gas, Flüssiggas, Pellets, Holz) ist Ölderivate immer "nein".
+     */
+    public const OEL_BRENNSTOFFE = ['FUEL_LIGHT_OIL', 'FUEL_HEAVY_OIL'];
+
+    /**
+     * Brennstoff-ID sicher ermitteln – aus der ID selbst, sonst aus dem Text,
+     * sonst aus der Nummer. Liefert null, wenn nichts davon passt.
+     * (Alte Importe haben z.B. ID = NULL, aber Nr. 3 / "Erdgas/metano".)
+     */
+    public static function ermittleBrennstoffId($id, $nr = null, $text = null): ?string
+    {
+        $id = strtoupper(trim((string) $id));
+        if (isset(self::BRENNSTOFFE[$id])) {
+            return $id;
+        }
+
+        $t = mb_strtolower(trim((string) $text));
+        if ($t !== '') {
+            if (str_contains($t, 'holz') || str_contains($t, 'legna')) return 'FUEL_WOOD';
+            if (str_contains($t, 'pellet'))                              return 'FUEL_PELLETS';
+            if (str_contains($t, 'erdgas') || str_contains($t, 'metan')) return 'FUEL_NAT_GAS';
+            if (str_contains($t, 'flüssig') || str_contains($t, 'liquido') || str_contains($t, 'gpl') || str_contains($t, 'propan')) return 'FUEL_PROPANE';
+            if (str_contains($t, 'heiz') || str_contains($t, 'gasolio'))  return 'FUEL_LIGHT_OIL';
+        }
+
+        return match ((int) $nr) {
+            1 => 'FUEL_LIGHT_OIL',
+            3 => 'FUEL_NAT_GAS',
+            6 => 'FUEL_PROPANE',
+            4, 7 => 'FUEL_PELLETS',   // 4 = alte Pellets-Nummer aus den Formularen
+            5 => 'FUEL_WOOD',         // 5 = alte Holz-Nummer aus den Formularen
+            default => null,
+        };
+    }
+
+    /**
+     * Amt-Code (1 Ziffer) dieser Messung; 0 = unbekannt (darf nicht exportiert werden).
+     */
+    public function getBrennstoffAmtCodeAttribute(): int
+    {
+        $fuel = self::ermittleBrennstoffId($this->cMIS_COMBUSTIBILE, $this->cMIS_COMBUSTIBILE_N, $this->cMIS_COMBUSTIBILE_P);
+        return $fuel ? (int) self::BRENNSTOFFE[$fuel]['nr'] : 0;
+    }
+
+    /**
+     * Brennstoff-Mapping (einzige Quelle für Nummer + Text)
      */
     public const BRENNSTOFFE = [
         'FUEL_LIGHT_OIL' => ['nr' => 1, 'text' => 'Heizöl/gasolio'],
