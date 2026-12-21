@@ -66,6 +66,19 @@ class Messung extends Model
     protected static function booted(): void
     {
         static::saving(function (Messung $m) {
+            // 0) Datum immer vollständig: cMIS_DATA = ddmmyyyy, cMIS_DATA2 = dd.mm.yyyy
+            //    (z.B. "12.02.26" oder "12.2.2026" → "12022026" / "12.02.2026")
+            $datum = self::normalisiereDatum($m->cMIS_DATA2, $m->cMIS_DATA);
+            if ($datum) {
+                [$dmy, $formatiert] = $datum;
+                if ($m->cMIS_DATA !== $dmy) {
+                    $m->cMIS_DATA = $dmy;
+                }
+                if ($m->cMIS_DATA2 !== $formatiert) {
+                    $m->cMIS_DATA2 = $formatiert;
+                }
+            }
+
             // 1) Stadio 0 gibt es nicht – das Land liest solche Messungen nicht.
             [$stadio, $korrigiert] = self::normalisiereStadio($m->cMIS_STADIO);
             if ($korrigiert) {
@@ -81,6 +94,44 @@ class Messung extends Model
                 $m->exportZurueckgesetzt = true;
             }
         });
+    }
+
+    /**
+     * Datum in beide DB-Formate bringen.
+     * Akzeptiert cMIS_DATA2 als "d.m.yy", "d.m.yyyy" (auch / oder -) oder "yyyy-mm-dd",
+     * ersatzweise cMIS_DATA als "ddmmyyyy" oder "ddmmyy".
+     * Zweistelliges Jahr → 20yy.
+     *
+     * @return array{0: string, 1: string}|null  [ddmmyyyy, dd.mm.yyyy] oder null wenn nicht lesbar
+     */
+    public static function normalisiereDatum($data2, $data = null): ?array
+    {
+        $kandidaten = [];
+
+        $s = trim((string) $data2);
+        if (preg_match('/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2}|\d{4})$/', $s, $m)) {
+            $kandidaten[] = [(int) $m[1], (int) $m[2], $m[3]];
+        } elseif (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $s, $m)) {
+            $kandidaten[] = [(int) $m[3], (int) $m[2], $m[1]];
+        }
+
+        $d = preg_replace('/\D/', '', (string) $data);
+        if (strlen($d) === 8) {
+            $kandidaten[] = [(int) substr($d, 0, 2), (int) substr($d, 2, 2), substr($d, 4, 4)];
+        } elseif (strlen($d) === 6) {
+            $kandidaten[] = [(int) substr($d, 0, 2), (int) substr($d, 2, 2), substr($d, 4, 2)];
+        }
+
+        foreach ($kandidaten as [$tag, $monat, $jahr]) {
+            $jahr = strlen($jahr) === 2 ? 2000 + (int) $jahr : (int) $jahr;
+            if ($jahr >= 2000 && $jahr <= 2099 && checkdate($monat, $tag, $jahr)) {
+                return [
+                    sprintf('%02d%02d%04d', $tag, $monat, $jahr),
+                    sprintf('%02d.%02d.%04d', $tag, $monat, $jahr),
+                ];
+            }
+        }
+        return null;
     }
 
     /**
@@ -192,10 +243,11 @@ class Messung extends Model
      */
     public function getDatumAttribute(): ?Carbon
     {
-        if (empty($this->cMIS_DATA)) {
+        $datum = self::normalisiereDatum($this->cMIS_DATA2, $this->cMIS_DATA);
+        if (!$datum) {
             return null;
         }
-        return Carbon::createFromFormat('dmY', $this->cMIS_DATA);
+        return Carbon::createFromFormat('!dmY', $datum[0]);
     }
 
     /**

@@ -100,8 +100,10 @@ class MessungEdit extends Component
         $this->cMIS_TIPO = $m->cMIS_TIPO;
         $this->cMIS_STADIO = $m->cMIS_STADIO;
 
-        if ($m->cMIS_DATA) {
-            $this->datum = \Carbon\Carbon::createFromFormat('dmY', $m->cMIS_DATA)->format('Y-m-d');
+        // Robust: auch "120226" / "12.02.26" lesen (statt Absturz)
+        $datum = Messung::normalisiereDatum($m->cMIS_DATA2, $m->cMIS_DATA);
+        if ($datum) {
+            $this->datum = \Carbon\Carbon::createFromFormat('!dmY', $datum[0])->format('Y-m-d');
         }
         $this->uhrzeit = $m->cMIS_ORA;
 
