@@ -1,4 +1,5 @@
 <?php
+// app/Services/AmtImportService.php
 
 namespace App\Services;
 
@@ -229,6 +230,8 @@ class AmtImportService
                 'cMIS_DATA2' => $d['cMIS_DATA2'],
                 'cMIS_STADIO' => $d['cMIS_STADIO'],
                 'strEsito' => $d['strEsito'],
+                // Brennstoff 0/unbekannt in der Amt-Datei → Model ermittelt aus Nr./Text,
+                // sonst Erdgas als Standard
                 'cMIS_COMBUSTIBILE' => $d['cMIS_COMBUSTIBILE'] ?? 'FUEL_NAT_GAS',
                 'cMIS_COMBUSTIBILE_N' => $d['cMIS_COMBUSTIBILE_N'],
                 'cMIS_COMBUSTIBILE_P' => $d['cMIS_COMBUSTIBILE_P'],
@@ -250,7 +253,14 @@ class AmtImportService
 
             try {
                 if ($action === 'update' && !empty($row['existing_id'])) {
-                    Messung::where('id', $row['existing_id'])->update($payload);
+                    // Über das Model speichern (nicht Query-Builder), damit Datum,
+                    // Brennstoff, Ölderivate und Stadio korrigiert werden
+                    $bestehend = Messung::find($row['existing_id']);
+                    if ($bestehend) {
+                        $bestehend->update($payload);
+                    } else {
+                        Messung::create($payload);
+                    }
                     $stats['updated']++;
                 } else {
                     Messung::create($payload);

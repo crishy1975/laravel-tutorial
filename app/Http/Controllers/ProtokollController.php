@@ -1,4 +1,5 @@
 <?php
+// app/Http/Controllers/ProtokollController.php
 
 namespace App\Http\Controllers;
 
@@ -137,13 +138,19 @@ class ProtokollController extends Controller
             $this->w($pdf, 'Leistung in kw', $messung->boilerPower ?? '');
         }
 
-        $brennstoffKey = $messung->cMIS_COMBUSTIBILE ?? 'FUEL_NAT_GAS';
-        $this->w($pdf, 'DropdownBrennstoff', self::BRENNSTOFF_TEXT[$brennstoffKey] ?? 'Erdgas/Metano');
+        // Brennstoff aus ID/Text/Nummer ermitteln – KEIN stilles "Erdgas" mehr bei unbekanntem Wert
+        $brennstoffKey = Messung::ermittleBrennstoffId(
+            $messung->cMIS_COMBUSTIBILE, $messung->cMIS_COMBUSTIBILE_N, $messung->cMIS_COMBUSTIBILE_P
+        );
+        $this->w($pdf, 'DropdownBrennstoff', $brennstoffKey ? self::BRENNSTOFF_TEXT[$brennstoffKey] : '?? Brennstoff fehlt ??');
 
         $this->w($pdf, 'Tag der Messung', $messung->cMIS_DATA2 ?? '');
         $this->w($pdf, 'DropdownOK', ($messung->strEsito === '1') ? 'ja/si' : 'nein/no');
         $this->w($pdf, 'Russzahl', $messung->cMIS_IND_OPACITA ?? '0');
-        $this->w($pdf, 'DropdownOeD', ($messung->cMIS_TRACCE_OLEO === '0') ? 'ja/si' : 'nein/no');
+        // Ölderivate: nur bei Heizöl kann "ja" stehen (gleiche Regel wie der Amt-Export)
+        $oelJa = $messung->cMIS_TRACCE_OLEO === '0'
+            && in_array($brennstoffKey, Messung::OEL_BRENNSTOFFE, true);
+        $this->w($pdf, 'DropdownOeD', $oelJa ? 'ja/si' : 'nein/no');
 
         $this->w($pdf, 'WT', $messung->cMIS_T_LIQ_CONV ?? '');
         $this->w($pdf, 'Abgastemperatur', $messung->cMIS_T_GAS_COMB ?? '');
