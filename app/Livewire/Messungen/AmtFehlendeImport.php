@@ -36,8 +36,11 @@ class AmtFehlendeImport extends Component
     public ?string $errorMessage = null;
     public ?string $erfolg = null;
 
-    // Vorschau-Filter
+    // Vorschau-/Listen-Filter
     public string $ansicht = 'alle';    // alle | messen | export | pruefen | nachgereicht | ohne_anlage
+    public string $suche = '';          // Text: CODE, Name, Adresse, Hersteller, Bemerkung
+    public string $sortierung = 'amt';  // amt | code | bemerkung | hinweis | adresse
+    public bool $neueListeOffen = false;
 
     public function mount(): void
     {
@@ -127,18 +130,15 @@ class AmtFehlendeImport extends Component
 
     // ─────────────── Zuordnung ändern ───────────────
 
-    public function updatedZuordnung(): void
+    public function updatedZuordnung($wert, $feld): void
     {
-        // Eine Spalte darf nur einem Feld gehören: zuletzt gewählte gewinnt
-        $gesehen = [];
-        foreach (array_reverse($this->zuordnung, true) as $feld => $idx) {
-            if ($idx === '' || $idx === null) {
-                continue;
+        // Eine Spalte gehört nur einem Feld: die eben gewählte gewinnt
+        if ($wert !== '' && $wert !== null) {
+            foreach ($this->zuordnung as $anderes => $idx) {
+                if ($anderes !== $feld && (string) $idx === (string) $wert) {
+                    $this->zuordnung[$anderes] = '';
+                }
             }
-            if (isset($gesehen[$idx])) {
-                $this->zuordnung[$feld] = '';
-            }
-            $gesehen[$idx] = true;
         }
         $this->aufbauen();
     }
@@ -174,7 +174,7 @@ class AmtFehlendeImport extends Component
         try {
             $anzahl = $svc->speichern((int) $this->jahr, $this->rows, $this->stand ?: null, (string) $this->dateiname);
             $this->erfolg = "{$anzahl} fehlende Anlagen für {$this->jahr} übernommen. Die Hinweise erscheinen jetzt in der Anlagenliste.";
-            $this->reset(['datei', 'eingefuegt', 'kopf', 'rohZeilen', 'zuordnung', 'rows', 'hinweise', 'zuordnungOffen']);
+            $this->reset(['datei', 'eingefuegt', 'kopf', 'rohZeilen', 'zuordnung', 'rows', 'hinweise', 'zuordnungOffen', 'neueListeOffen', 'ansicht', 'suche']);
         } catch (\Throwable $e) {
             Log::error('AmtFehlendeImport: Speichern fehlgeschlagen', ['msg' => $e->getMessage()]);
             $this->errorMessage = 'Speichern fehlgeschlagen: ' . $e->getMessage();
@@ -195,6 +195,42 @@ class AmtFehlendeImport extends Component
     private function zuruecksetzenErgebnis(): void
     {
         $this->reset(['kopf', 'rohZeilen', 'zuordnung', 'rows', 'hinweise', 'errorMessage', 'erfolg', 'zuordnungOffen']);
+    }
+
+    // ─────────────── Gespeicherte Liste ───────────────
+
+    /**
+     * Gespeicherte Amt-Liste des Jahres, verknüpft mit Anlagen und Messungen.
+     */
+    protected function gespeicherteZeilen(): array
+    {
+        $rows = AmtFehlend::where('jahr', (int) $this->jahr)
+            ->orderBy('id')
+            ->get()
+            ->map(fn($e) => [
+                'anlagencode'        => $e->anlagencode,
+                'bezugssubjekt'      => $e->bezugssubjekt,
+                'adresse'            => $e->adresse,
+                'hersteller'         => $e->hersteller,
+                'leistung'           => $e->leistung,
+                'brennstoff'         => $e->brennstoff,
+                'baujahr'            => $e->baujahr,
+                'letzte_messung_amt' => $e->letzte_messung_amt?->format('Y-m-d'),
+            ])
+            ->all();
+
+        return app(AmtFehlendeService::class)->abgleichen($rows, (int) $this->jahr);
+    }
+
+    /**
+     * Bemerkung einer Anlage speichern (gleiches Feld wie in der Anlagenliste).
+     */
+    public function setBemerkung($feldA, $wert): void
+    {
+        $b = mb_substr(trim((string) $wert), 0, 5);
+        \Illuminate\Support\Facades\DB::table((new \App\Models\Impianto)->getTable())
+            ->where('Feld_a', $feldA)
+            ->update(['bemerkung' => $b === '' ? null : $b]);
     }
 
     // ─────────────── Anzeige ───────────────
@@ -225,28 +261,74 @@ class AmtFehlendeImport extends Component
     public function render()
     {
         $svc = app(AmtFehlendeService::class);
+        $listenInfo = $this->jahr ? AmtFehlend::listenInfo((int) $this->jahr) : null;
 
-        $zaehler = ['alle' => count($this->rows), 'messen' => 0, 'export' => 0, 'pruefen' => 0, 'nachgereicht' => 0, 'ohne_anlage' => 0];
-        $sichtbar = [];
-        foreach ($this->rows as $r) {
-            $k = self::kategorie($r, $this->stand);
-            $zaehler[$k]++;
-            if ($this->ansicht === 'alle' || $this->ansicht === $k) {
-                $r['_kategorie'] = $k;
-                $sichtbar[] = $r;
-            }
+        // Modus: Import (neue Liste gelesen) oder gespeicherte Liste anzeigen
+        $modus = !empty($this->kopf) ? 'import' : ($listenInfo ? 'liste' : 'leer');
+
+        if ($modus === 'liste') {
+            $quelle = $this->gespeicherteZeilen();
+            $stand = $listenInfo['stand']?->format('Y-m-d');
+        } else {
+            $quelle = $this->rows;
+            $stand = $this->stand;
         }
 
+        $zaehler = ['alle' => count($quelle), 'messen' => 0, 'export' => 0, 'pruefen' => 0, 'nachgereicht' => 0, 'ohne_anlage' => 0];
+        $sichtbar = [];
+        $suche = mb_strtolower(trim($this->suche));
+        foreach ($quelle as $r) {
+            $k = self::kategorie($r, $stand);
+            $zaehler[$k]++;
+            if ($this->ansicht !== 'alle' && $this->ansicht !== $k) {
+                continue;
+            }
+            if ($suche !== '') {
+                $text = mb_strtolower(implode(' ', [
+                    $r['anlagencode'], $r['bezugssubjekt'] ?? '', $r['adresse'] ?? '',
+                    $r['hersteller'] ?? '', $r['bemerkung'] ?? '', $r['anlage_name'] ?? '',
+                ]));
+                if (!str_contains($text, $suche)) {
+                    continue;
+                }
+            }
+            $r['_kategorie'] = $k;
+            $sichtbar[] = $r;
+        }
+
+        // Sortierung (Standard: Reihenfolge der Amt-Liste)
+        $rang = ['messen' => 1, 'pruefen' => 2, 'export' => 3, 'nachgereicht' => 4, 'ohne_anlage' => 5];
+        match ($this->sortierung) {
+            'code'      => usort($sichtbar, fn($a, $b) => (int) $a['anlagencode'] <=> (int) $b['anlagencode']),
+            'bemerkung' => usort($sichtbar, fn($a, $b) => [($a['bemerkung'] ?? '') === '', $a['bemerkung'] ?? '', (int) $a['anlagencode']]
+                                                       <=> [($b['bemerkung'] ?? '') === '', $b['bemerkung'] ?? '', (int) $b['anlagencode']]),
+            'hinweis'   => usort($sichtbar, fn($a, $b) => [$rang[$a['_kategorie']], (int) $a['anlagencode']] <=> [$rang[$b['_kategorie']], (int) $b['anlagencode']]),
+            'adresse'   => usort($sichtbar, fn($a, $b) => strcmp((string) ($a['adresse'] ?? ''), (string) ($b['adresse'] ?? ''))),
+            default     => null,
+        };
+
         // Spalten nur anzeigen, wenn die Amt-Liste sie überhaupt enthält
-        $spalten = array_keys(array_filter($this->zuordnung, fn($v) => $v !== '' && $v !== null));
+        if ($modus === 'liste') {
+            $spalten = array_values(array_filter(array_keys(AmtFehlendeService::FELDER), function ($feld) use ($quelle) {
+                foreach ($quelle as $r) {
+                    if (($r[$feld] ?? '') !== '' && ($r[$feld] ?? null) !== null) {
+                        return true;
+                    }
+                }
+                return false;
+            }));
+        } else {
+            $spalten = array_keys(array_filter($this->zuordnung, fn($v) => $v !== '' && $v !== null));
+        }
 
         return view('livewire.messungen.amt-fehlende-import', [
+            'modus'      => $modus,
             'zaehler'    => $zaehler,
             'sichtbar'   => $sichtbar,
             'spalten'    => $spalten,
             'felder'     => AmtFehlendeService::FELDER,
             'zweifel'    => !empty($this->kopf) ? $svc->zweifel($this->kopf, $this->rohZeilen, $this->zuordnung) : [],
-            'listenInfo' => $this->jahr ? AmtFehlend::listenInfo((int) $this->jahr) : null,
+            'listenInfo' => $listenInfo,
         ]);
     }
 }
