@@ -1,4 +1,5 @@
 <?php
+// app/Livewire/Messungen/AmtExport.php
 
 namespace App\Livewire\Messungen;
 
@@ -245,6 +246,9 @@ class AmtExport extends Component
     protected function getMessungenQuery()
     {
         $q = Messung::query();
+
+        // Ans Amt geht nur Stufe 1
+        $q->where('cMIS_STADIO', '1');
 
         // Wenn eine explizite ID-Liste übergeben wurde: nur diese Messungen.
         // Filter werden dann ignoriert (Auswahl hat Vorrang).

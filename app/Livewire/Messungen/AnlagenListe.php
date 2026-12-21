@@ -292,12 +292,18 @@ class AnlagenListe extends Component
             return;
         }
 
-        // Letzte Messung pro ausgewählter Anlage im filterJahr ermitteln
+        // Letzte Messung STUFE 1 pro ausgewählter Anlage im filterJahr ermitteln
         $messungIds = $this->getLetzteMessungIdsForSelectedAnlagen();
 
         if (empty($messungIds)) {
-            session()->flash('error', 'Die ausgewählten Anlagen haben keine Messungen im Jahr ' . $this->filterJahr . '.');
+            session()->flash('error', 'Die ausgewählten Anlagen haben keine Messung Stufe 1 im Jahr ' . $this->filterJahr . '.');
             return;
+        }
+
+        // Hinweis: Anlagen mit Messungen, aber ohne Stufe 1 (werden nicht exportiert)
+        $ohneStufe1 = $this->getAnlagenOhneStufe1();
+        if (!empty($ohneStufe1)) {
+            session()->flash('error', 'Ohne Messung Stufe 1 (werden NICHT exportiert): ' . implode(', ', $ohneStufe1));
         }
 
         $this->dispatch('open-amt-export-modal',
@@ -307,8 +313,8 @@ class AnlagenListe extends Component
     }
 
     /**
-     * Ermittelt pro ausgewählter Anlage die ID der letzten Messung im filterJahr.
-     * Eine Messung pro Anlage (letzte nach Datum + Uhrzeit).
+     * Ermittelt pro ausgewählter Anlage die ID der letzten Messung STUFE 1 im filterJahr.
+     * Ans Amt geht nur Stufe 1 – eine Messung pro Anlage (letzte nach Datum + Uhrzeit).
      *
      * @return array<int, int>
      */
@@ -322,6 +328,7 @@ class AnlagenListe extends Component
         foreach ($this->selectedAnlagen as $kodex) {
             $msg = Messung::where('cIM_CODICE', $kodex)
                 ->whereRaw("RIGHT(cMIS_DATA, 4) = ?", [$this->filterJahr])
+                ->where('cMIS_STADIO', '1')
                 ->orderByRaw("STR_TO_DATE(cMIS_DATA, '%d%m%Y') DESC")
                 ->orderBy('cMIS_ORA', 'desc')
                 ->orderBy('id', 'desc')
@@ -332,6 +339,24 @@ class AnlagenListe extends Component
             }
         }
         return $ids;
+    }
+
+    /**
+     * Ausgewählte Anlagen, die im filterJahr Messungen haben, aber keine Stufe 1.
+     *
+     * @return array<int, string>
+     */
+    protected function getAnlagenOhneStufe1(): array
+    {
+        $ohne = [];
+        foreach ($this->selectedAnlagen as $kodex) {
+            $basis = Messung::where('cIM_CODICE', $kodex)
+                ->whereRaw("RIGHT(cMIS_DATA, 4) = ?", [$this->filterJahr]);
+            if ((clone $basis)->exists() && !(clone $basis)->where('cMIS_STADIO', '1')->exists()) {
+                $ohne[] = $kodex;
+            }
+        }
+        return $ohne;
     }
 
     /**

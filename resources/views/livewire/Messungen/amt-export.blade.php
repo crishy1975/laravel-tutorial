@@ -30,6 +30,7 @@
                             <i class="bi bi-check2-square me-2 fs-4"></i>
                             <div>
                                 <strong>{{ count($messungIds) }} Messung(en) aus Anlagen-Auswahl</strong>
+                                (je Anlage die letzte Messung <strong>Stufe 1</strong>)
                                 — die Filter unten sind deaktiviert.
                             </div>
                         </div>
