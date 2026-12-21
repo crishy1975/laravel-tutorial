@@ -225,6 +225,13 @@
                 <option value="adresse">nach Adresse</option>
             </select>
             <span class="small text-muted ms-auto">{{ count($sichtbar) }} von {{ $zaehler['alle'] }} angezeigt</span>
+            <button type="button" class="btn btn-success btn-sm" wire:click="exportXls"
+                    wire:loading.attr="disabled" wire:target="exportXls"
+                    title="Angezeigte Zeilen (mit Filter, Suche, Sortierung) als Excel mit Farben">
+                <span wire:loading.remove wire:target="exportXls"><i class="bi bi-file-earmark-excel"></i></span>
+                <span wire:loading wire:target="exportXls"><span class="spinner-border spinner-border-sm"></span></span>
+                Excel
+            </button>
         </div>
 
         <div class="card shadow-sm mb-3">
