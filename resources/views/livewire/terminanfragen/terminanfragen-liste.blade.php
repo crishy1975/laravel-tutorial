@@ -126,6 +126,10 @@
                                     <div class="small text-muted">Kein passendes Gebäude gefunden.</div>
                                 @endif
 
+                                <a href="{{ route('terminanfragen.gebaeude-neu', $a->id) }}" class="btn btn-outline-primary btn-sm d-table mt-2 mb-1">
+                                    <i class="bi bi-building-add"></i> Als neues Gebäude anlegen
+                                </a>
+
                                 @if ($sucheFuer === $a->id)
                                     <div class="input-group input-group-sm mt-2">
                                         <input type="search" class="form-control" placeholder="Codex, Name, Straße, Nummer" autofocus
