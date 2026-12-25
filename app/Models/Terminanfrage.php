@@ -88,12 +88,18 @@ class Terminanfrage extends Model
         ]));
     }
 
-    /** Verknüpft: zum Gebäude. Sonst: direkt zu dieser Anfrage. */
+    /** Verknüpft: Reinigungsplanung, gefiltert auf das Gebäude. Sonst: direkt zu dieser Anfrage. */
     public function getUschiwebLinkAttribute(): string
     {
-        return $this->gebaeude
-            ? route('gebaeude.edit', $this->gebaeude->id)
-            : route('terminanfragen.index', ['anfrage' => $this->id]);
+        $g = $this->gebaeude;
+
+        if (! $g) {
+            return route('terminanfragen.index', ['anfrage' => $this->id]);
+        }
+
+        return route('reinigungsplanung.index', $g->codex
+            ? ['codex' => $g->codex]
+            : ['gebaeude' => $g->gebaeude_name ?: $g->strasse]);
     }
 
     public function getKartenLinkAttribute(): string
