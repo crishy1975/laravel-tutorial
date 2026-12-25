@@ -606,5 +606,12 @@ Route::prefix('bericht')->name('arbeitsbericht.public')->group(function () {
 });
 
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// 📞 TERMINANFRAGEN (Formular auf resch.bz) – Empfang mit Schlüssel, Liste nur Admin
+// ═══════════════════════════════════════════════════════════════════════════════
+
+require __DIR__ . '/terminanfragen.php';
+
+
 // ==================== Auth Routes (Breeze) ====================
 require __DIR__ . '/auth.php';
