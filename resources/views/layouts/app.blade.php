@@ -356,6 +356,25 @@ PFAD:  resources/views/layouts/app.blade.php
                         </ul>
                     </li>
 
+                    {{-- ⭐ NEU: Terminanfragen vom Formular auf resch.bz --}}
+                    @if(Route::has('terminanfragen.index'))
+                    <li class="nav-item">
+                        @php
+                        $offeneAnfragen = 0;
+                        try {
+                        $offeneAnfragen = \App\Models\Terminanfrage::offen()->count();
+                        } catch (\Throwable $e) {}
+                        @endphp
+                        <a class="nav-link {{ request()->is('terminanfragen*') ? 'active' : '' }}"
+                            href="{{ route('terminanfragen.index') }}">
+                            <i class="bi bi-telephone-inbound"></i> <span class="nav-text-hide-lg">Anfragen</span>
+                            @if($offeneAnfragen > 0)
+                            <span class="nav-badge">{{ $offeneAnfragen }}</span>
+                            @endif
+                        </a>
+                    </li>
+                    @endif
+
                     {{-- Reinigung --}}
                     <li class="nav-item">
                         <a class="nav-link {{ request()->is('reinigungsplanung*') ? 'active' : '' }}"
