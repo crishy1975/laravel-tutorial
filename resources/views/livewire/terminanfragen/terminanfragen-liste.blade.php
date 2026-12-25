@@ -1,0 +1,189 @@
+{{-- PFAD: resources/views/livewire/terminanfragen/terminanfragen-liste.blade.php --}}
+<div class="container-fluid py-3" wire:poll.60s>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h4 class="mb-0"><i class="bi bi-telephone-inbound"></i> Terminanfragen</h4>
+        <div class="btn-group">
+            <button type="button" wire:click="zeige('offen')"
+                    class="btn btn-sm {{ $status === 'offen' ? 'btn-primary' : 'btn-outline-primary' }}">
+                Offen ({{ $anzahlOffen }})
+            </button>
+            <button type="button" wire:click="zeige('erledigt')"
+                    class="btn btn-sm {{ $status === 'erledigt' ? 'btn-primary' : 'btn-outline-primary' }}">
+                Erledigt
+            </button>
+        </div>
+    </div>
+
+    @if ($fehler)
+        <div class="alert alert-danger">{{ $fehler }}</div>
+    @endif
+
+    <div class="row g-3">
+        @forelse ($anfragen as $a)
+            <div class="col-12 col-lg-6 col-xxl-4" wire:key="anfrage-{{ $a->id }}">
+                <div class="card h-100 {{ $a->dringend && ! $a->erledigt_at ? 'border-danger border-2' : '' }}">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between gap-2 mb-2">
+                            <div>
+                                @if ($a->dringend)
+                                    <span class="badge bg-danger">DRINGEND</span>
+                                @endif
+                                <span class="badge bg-secondary">{{ $a->art_text }}</span>
+                                @if ($a->sprache === 'it')
+                                    <span class="badge bg-info text-dark">Italienisch</span>
+                                @endif
+                            </div>
+                            <small class="text-muted text-nowrap">{{ $a->created_at->timezone('Europe/Rome')->format('d.m.Y H:i') }}</small>
+                        </div>
+
+                        <h5 class="mb-1">{{ $a->name }}</h5>
+                        <div>
+                            <a href="{{ $a->karten_link }}" target="_blank" rel="noopener">{{ $a->strasse }}, {{ $a->ort }}</a>
+                        </div>
+                        @if ($a->email)
+                            <div><a href="mailto:{{ $a->email }}">{{ $a->email }}</a></div>
+                        @endif
+                        @if ($a->rueckruf !== 'egal')
+                            <div>Rückruf am besten: <strong>{{ ucfirst($a->rueckruf) }}</strong></div>
+                        @endif
+
+                        @if ($a->art === 'pellet')
+                            <div class="mt-2 p-2 bg-light rounded text-dark">
+                                <div>Modell: <strong>{{ $a->modell ?: '–' }}</strong></div>
+                                <div>Seriennummer: <strong>{{ $a->seriennummer ?: '–' }}</strong></div>
+                                @if ($a->typenschild_unbekannt)
+                                    <div class="text-muted">Kunde findet das Typenschild nicht</div>
+                                @endif
+                                @if ($a->foto_pfad)
+                                    <a href="{{ route('terminanfragen.foto', $a) }}" target="_blank">
+                                        <img src="{{ route('terminanfragen.foto', $a) }}" alt="Typenschild" loading="lazy"
+                                             class="img-fluid rounded mt-2" style="max-height: 220px;">
+                                    </a>
+                                @endif
+                            </div>
+                        @endif
+
+                        @if ($a->nachricht)
+                            <div class="mt-2" style="white-space: pre-line; overflow-wrap: anywhere;">{{ $a->nachricht }}</div>
+                        @endif
+
+                        {{-- ══ GEBÄUDE ══ --}}
+                        <div class="mt-3 pt-3 border-top">
+                            @if ($g = $a->gebaeude)
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div>
+                                        <i class="bi bi-building-check text-success"></i>
+                                        @if (Route::has('gebaeude.edit'))
+                                            <a href="{{ route('gebaeude.edit', $g->id) }}"><strong>{{ $g->codex }}</strong> {{ $g->gebaeude_name }}</a>
+                                        @else
+                                            <strong>{{ $g->codex }}</strong> {{ $g->gebaeude_name }}
+                                        @endif
+                                        <div class="small text-muted">{{ $g->adresse_kurz }}, {{ $g->wohnort }}</div>
+                                        <div class="small">
+                                            Letzter Termin: {{ $g->letzter_termin?->format('d.m.Y') ?? '–' }}
+                                            @if ($g->faellig)
+                                                <span class="badge bg-warning text-dark">Fällig</span>
+                                            @endif
+                                        </div>
+                                    </div>
+                                    <button type="button" class="btn btn-link btn-sm text-muted p-0" wire:click="loesen({{ $a->id }})"
+                                            wire:confirm="Verknüpfung lösen? Foto und Log-Eintrag werden beim Gebäude wieder entfernt.">
+                                        Lösen
+                                    </button>
+                                </div>
+                                @php
+                                    $neueNummer = \App\Services\TerminanfrageZuordnung::freiesTelefonfeld($a);
+                                    $neueEmail  = \App\Services\TerminanfrageZuordnung::emailFrei($a);
+                                @endphp
+                                @if ($neueNummer || $neueEmail)
+                                    <button type="button" class="btn btn-outline-secondary btn-sm mt-2" wire:click="kontaktUebernehmen({{ $a->id }})">
+                                        <i class="bi bi-person-plus"></i>
+                                        {{ implode(' und ', array_filter([$neueNummer ? 'Nummer' : null, $neueEmail ? 'E-Mail' : null])) }} beim Gebäude eintragen
+                                    </button>
+                                @endif
+                            @else
+                                @php $v = $vorschlaege[$a->id] ?? null; @endphp
+                                @if ($v && $v['treffer'])
+                                    <div class="small text-muted mb-1">Gehört vermutlich zu:</div>
+                                    @foreach ($v['treffer'] as $t)
+                                        @if ($g = $gebaeude->get($t['id']))
+                                            <div class="d-flex justify-content-between align-items-center gap-2 py-1" wire:key="v-{{ $a->id }}-{{ $g->id }}">
+                                                <div class="small">
+                                                    <strong>{{ $g->codex }}</strong> {{ $g->gebaeude_name }}<br>
+                                                    {{ $g->adresse_kurz }}, {{ $g->wohnort }}
+                                                    <span class="badge {{ $t['punkte'] >= 75 ? 'bg-success' : ($t['punkte'] >= 40 ? 'bg-primary' : 'bg-secondary') }}">{{ implode(' + ', $t['gruende']) }}</span>
+                                                </div>
+                                                <button type="button" class="btn btn-outline-success btn-sm" wire:click="verknuepfen({{ $a->id }}, {{ $g->id }})" wire:loading.attr="disabled">
+                                                    Verknüpfen
+                                                </button>
+                                            </div>
+                                        @endif
+                                    @endforeach
+                                    @if ($v['anzahl'] > count($v['treffer']))
+                                        <div class="small text-muted">und {{ $v['anzahl'] - count($v['treffer']) }} weitere, bitte suchen</div>
+                                    @endif
+                                @elseif ($v)
+                                    <div class="small text-muted">Kein passendes Gebäude gefunden.</div>
+                                @endif
+
+                                @if ($sucheFuer === $a->id)
+                                    <div class="input-group input-group-sm mt-2">
+                                        <input type="search" class="form-control" placeholder="Codex, Name, Straße, Nummer" autofocus
+                                               wire:model.live.debounce.400ms="suchtext">
+                                        <button type="button" class="btn btn-outline-secondary" wire:click="sucheSchliessen">Schließen</button>
+                                    </div>
+                                    @foreach ($suchergebnisse as $g)
+                                        <div class="d-flex justify-content-between align-items-center gap-2 py-1" wire:key="s-{{ $a->id }}-{{ $g->id }}">
+                                            <div class="small"><strong>{{ $g->codex }}</strong> {{ $g->gebaeude_name }}<br>{{ $g->adresse_kurz }}, {{ $g->wohnort }}</div>
+                                            <button type="button" class="btn btn-outline-success btn-sm" wire:click="verknuepfen({{ $a->id }}, {{ $g->id }})">Verknüpfen</button>
+                                        </div>
+                                    @endforeach
+                                    @if (mb_strlen(trim($suchtext)) >= 2 && $suchergebnisse->isEmpty())
+                                        <div class="small text-muted mt-1">Nichts gefunden.</div>
+                                    @endif
+                                @else
+                                    <button type="button" class="btn btn-link btn-sm p-0 mt-1" wire:click="sucheOeffnen({{ $a->id }})">
+                                        <i class="bi bi-search"></i> Gebäude suchen
+                                    </button>
+                                    @if ($v)
+                                        <button type="button" class="btn btn-link btn-sm text-muted p-0 mt-1 ms-3" wire:click="neuSuchen({{ $a->id }})">
+                                            Vorschläge erneuern
+                                        </button>
+                                    @endif
+                                @endif
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="card-footer d-flex flex-wrap gap-2">
+                        <a href="tel:{{ $a->telefon_link }}" class="btn btn-success btn-sm">
+                            <i class="bi bi-telephone"></i> {{ $a->telefon }}
+                        </a>
+                        @if ($a->erledigt_at)
+                            <button type="button" class="btn btn-outline-secondary btn-sm" wire:click="wiederOeffnen({{ $a->id }})">
+                                Wieder öffnen
+                            </button>
+                        @else
+                            <button type="button" class="btn btn-outline-primary btn-sm" wire:click="erledigt({{ $a->id }})">
+                                <i class="bi bi-check-lg"></i> Erledigt
+                            </button>
+                        @endif
+                        <button type="button" class="btn btn-outline-danger btn-sm ms-auto" title="Löschen"
+                                wire:click="loeschen({{ $a->id }})"
+                                wire:confirm="{{ $a->gebaeude_id ? 'Diese Anfrage endgültig löschen? Foto und Log-Eintrag bleiben beim Gebäude.' : 'Diese Anfrage samt Foto endgültig löschen?' }}">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        @empty
+            <div class="col-12">
+                <div class="alert alert-light border mb-0">
+                    {{ $status === 'offen' ? 'Keine offenen Anfragen.' : 'Noch keine erledigten Anfragen.' }}
+                </div>
+            </div>
+        @endforelse
+    </div>
+
+    <div class="mt-3">{{ $anfragen->links() }}</div>
+</div>
