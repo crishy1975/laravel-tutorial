@@ -6,6 +6,7 @@
      ⭐ NEU: Filter "Rechnung" (Vorjahre ja, aktuelles Jahr nein)
      ⭐ NEU: Flag "aus Rechnungs-Suche ausblenden" (einzeln + Bulk)
      ⭐ NEU: F2 = aktuellen Monat bei ausgewählten Gebäuden setzen (Hinweis in der Bulk-Leiste)
+     ⭐ NEU: Kalender-Knopf = Termin für dieses Gebäude erstellen (einzeln + Bulk, öffnet „Anfragen“)
      ═══════════════════════════════════════════════════════════════ --}}
 @extends('layouts.app')
 
@@ -475,6 +476,12 @@
 
                     <div class="vr d-none d-sm-block"></div>
 
+                    {{-- ⭐ Termin für alle ausgewählten Gebäude --}}
+                    <button type="button" class="btn btn-primary btn-sm" onclick="bulkTermin()" title="Termin für die ausgewählten Gebäude erstellen">
+                        <i class="bi bi-calendar-plus"></i>
+                        <span class="d-none d-sm-inline">Termin</span>
+                    </button>
+
                     {{-- ⭐ Nicht erreicht --}}
                     <div class="btn-group btn-group-sm">
                         <button type="button" class="btn btn-nicht-erreicht btn-sm" onclick="bulkNichtErreicht(true)" title="Als nicht erreicht markieren">
@@ -607,6 +614,9 @@
                                                 <i class="bi bi-geo-alt"></i>
                                             </a>
                                         @endif
+                                        <a href="{{ url('/terminanfragen') }}?gebaeude={{ $g->id }}" class="btn btn-outline-primary" title="Termin erstellen">
+                                            <i class="bi bi-calendar-plus"></i>
+                                        </a>
                                     </div>
                                     @if($g->handy || $g->telefon)
                                         <a href="tel:{{ $handyClean ?: $telefonClean }}" class="kontakt-nr">
@@ -817,6 +827,10 @@
                                     <i class="bi bi-geo-alt"></i>
                                 </a>
                             @endif
+                            <a href="{{ url('/terminanfragen') }}?gebaeude={{ $g->id }}" title="Termin erstellen" aria-label="Termin erstellen"
+                               class="btn btn-outline-primary btn-sm py-1 px-2">
+                                <i class="bi bi-calendar-plus"></i>
+                            </a>
                             
                             @if(!$g->ist_erledigt)
                                 <button type="button" class="btn btn-success btn-sm py-1 px-2 ms-auto"
@@ -1475,6 +1489,17 @@ function bulkRechnungAusblenden(aktiv) {
     setRechnungAusblenden(ids, aktiv)
         .then(() => window.location.reload())
         .catch(err => alert('Fehler: ' + err.message));
+}
+
+// ⭐ Ausgewählte Gebäude an das Terminformular übergeben
+function bulkTermin() {
+    var ids = getSelectedIds();
+    if (ids.length === 0) return;
+    if (ids.length > 100) {
+        alert('Bitte höchstens 100 Gebäude auf einmal auswählen (jetzt ' + ids.length + ').');
+        return;
+    }
+    window.location.href = '{{ url('/terminanfragen') }}?gebaeude=' + ids.join(',');
 }
 
 function bulkNichtErreicht(aktiv) {

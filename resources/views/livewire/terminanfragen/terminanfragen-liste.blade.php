@@ -35,10 +35,32 @@
             <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
                 <form class="modal-content" wire:submit="speichern" novalidate>
                     <div class="modal-header py-2">
-                        <h5 class="modal-title">{{ $bearbeiteId ? 'Bearbeiten' : 'Neuer Termin' }}</h5>
+                        <h5 class="modal-title">{{ $formMehrere ? 'Termin für ' . count($formMehrere) . ' Gebäude' : ($bearbeiteId ? 'Bearbeiten' : 'Neuer Termin') }}</h5>
                         <button type="button" class="btn-close" aria-label="Schließen" wire:click="formularSchliessen"></button>
                     </div>
                     <div class="modal-body">
+                        @if ($formGebaeudeText !== '')
+                            <div class="mb-2"><i class="bi bi-building-check text-success"></i> Gebäude: <strong>{{ $formGebaeudeText }}</strong></div>
+                        @endif
+                        @if ($formMehrere)
+                            <div class="border rounded mb-3" style="max-height: 220px; overflow-y: auto;">
+                                @foreach ($formMehrere as $m)
+                                    <div class="d-flex justify-content-between align-items-center gap-2 px-2 py-1 border-bottom" wire:key="mehrere-{{ $m['id'] }}">
+                                        <div class="small">
+                                            {{ $m['text'] }}
+                                            @if ($m['hinweis'])
+                                                <div class="text-danger">{{ $m['hinweis'] }}</div>
+                                            @endif
+                                        </div>
+                                        <button type="button" class="btn btn-sm btn-link text-muted p-1" title="Aus der Auswahl nehmen" aria-label="Aus der Auswahl nehmen"
+                                                wire:click="ausAuswahl({{ $m['id'] }})"><i class="bi bi-x-lg"></i></button>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                        @if ($formHinweis)
+                            <div class="alert alert-warning py-2">{{ $formHinweis }}</div>
+                        @endif
                         <div class="row g-2">
                             <div class="col-12 col-sm-6">
                                 <label class="form-label small mb-1" for="f-datum">Termin am</label>
@@ -55,7 +77,7 @@
                                 <input type="time" id="f-bis" class="form-control @error('form.termin_bis') is-invalid @enderror" wire:model="form.termin_bis">
                                 @error('form.termin_bis') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             </div>
-                            <div class="col-12 small text-muted">Ohne Datum bleibt der Eintrag unter „Offen“.</div>
+                            <div class="col-12 small text-muted">{{ $formMehrere ? 'Dieselbe Zeit für alle. Einzelne kannst du danach unter „Termine“ verschieben.' : 'Ohne Datum bleibt der Eintrag unter „Offen“.' }}</div>
 
                             <div class="col-12 col-sm-7">
                                 <label class="form-label small mb-1" for="f-art">Worum geht es?</label>
@@ -65,6 +87,7 @@
                                     @endforeach
                                 </select>
                             </div>
+                            @if (! $formMehrere)
                             <div class="col-12 col-sm-5">
                                 <label class="form-label small mb-1" for="f-sprache">Sprache des Kunden</label>
                                 <select id="f-sprache" class="form-select" wire:model="form.sprache">
@@ -79,7 +102,7 @@
                                 @error('form.name') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             </div>
                             <div class="col-12 col-sm-6">
-                                <label class="form-label small mb-1" for="f-telefon">Telefon *</label>
+                                <label class="form-label small mb-1" for="f-telefon">Telefon{{ $formGebaeudeId ? '' : ' *' }}</label>
                                 <input type="tel" id="f-telefon" class="form-control @error('form.telefon') is-invalid @enderror" maxlength="40" wire:model="form.telefon">
                                 @error('form.telefon') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             </div>
@@ -96,8 +119,9 @@
                                 <input type="email" id="f-email" class="form-control @error('form.email') is-invalid @enderror" maxlength="150" wire:model="form.email">
                                 @error('form.email') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             </div>
+                            @endif
 
-                            @if (($form['art'] ?? '') === 'pellet')
+                            @if (! $formMehrere && ($form['art'] ?? '') === 'pellet')
                                 <div class="col-12 col-sm-6" wire:key="f-modell-feld">
                                     <label class="form-label small mb-1" for="f-modell">Marke und Modell</label>
                                     <input type="text" id="f-modell" class="form-control" maxlength="100" wire:model="form.modell">
@@ -205,7 +229,7 @@
                                 @endif
                             </div>
                         @endif
-                        @if (! $a->erledigt_at)
+                        @if (! $a->erledigt_at && $a->telefon)
                             <div class="mt-3" wire:ignore wire:key="vorschlag-{{ $a->id }}-{{ $a->updated_at?->timestamp }}"
                                  data-id="{{ $a->id }}" data-name="{{ $a->name }}" data-nummer="{{ $a->telefon_international }}"
                                  data-datum="{{ $naechsterTag }}" data-text="{{ $standardText[$a->sprache] ?? $standardText['de'] }}"
@@ -315,7 +339,7 @@
                                     </button>
                                 </div>
                                 @php
-                                    $neueNummer = \App\Services\TerminanfrageZuordnung::freiesTelefonfeld($a);
+                                    $neueNummer = $a->telefon ? \App\Services\TerminanfrageZuordnung::freiesTelefonfeld($a) : null;
                                     $neueEmail  = \App\Services\TerminanfrageZuordnung::emailFrei($a);
                                 @endphp
                                 @if ($neueNummer || $neueEmail)
@@ -383,9 +407,11 @@
                     </div>
 
                     <div class="card-footer d-flex flex-wrap gap-2">
-                        <a href="tel:{{ $a->telefon_link }}" class="btn btn-success btn-sm">
-                            <i class="bi bi-telephone"></i> {{ $a->telefon }}
-                        </a>
+                        @if ($a->telefon)
+                            <a href="tel:{{ $a->telefon_link }}" class="btn btn-success btn-sm">
+                                <i class="bi bi-telephone"></i> {{ $a->telefon }}
+                            </a>
+                        @endif
                         <button type="button" class="btn btn-outline-primary btn-sm" wire:click="bearbeiten({{ $a->id }})">
                             <i class="bi bi-pencil"></i> Bearbeiten
                         </button>
