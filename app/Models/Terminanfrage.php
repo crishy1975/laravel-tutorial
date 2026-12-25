@@ -73,6 +73,29 @@ class Terminanfrage extends Model
         return preg_replace('/[^0-9+]/', '', $this->telefon);
     }
 
+    /** Text zum Einfügen in den Terminkalender */
+    public function getKalenderTextAttribute(): string
+    {
+        return implode("\n", array_filter([
+            ($this->dringend ? 'DRINGEND: ' : '') . "{$this->art_text}: {$this->name}",
+            "{$this->strasse}, {$this->ort}",
+            "Tel. {$this->telefon}",
+            $this->gebaeude ? "Codex: {$this->gebaeude->codex}" : null,
+            $this->modell ? "Modell: {$this->modell}" : null,
+            $this->seriennummer ? "Seriennummer: {$this->seriennummer}" : null,
+            $this->nachricht,
+            $this->uschiweb_link,
+        ]));
+    }
+
+    /** Verknüpft: zum Gebäude. Sonst: direkt zu dieser Anfrage. */
+    public function getUschiwebLinkAttribute(): string
+    {
+        return $this->gebaeude
+            ? route('gebaeude.edit', $this->gebaeude->id)
+            : route('terminanfragen.index', ['anfrage' => $this->id]);
+    }
+
     public function getKartenLinkAttribute(): string
     {
         return 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode("{$this->strasse}, {$this->ort}");
