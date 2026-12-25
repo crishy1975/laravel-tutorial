@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Http;
 
 /**
  * Push-Nachricht aufs Handy über ntfy.sh, wenn eine Terminanfrage eingeht.
- * Enthält bewusst keine Namen, Nummern oder Adressen: Die stehen nur in uschiWeb.
+ * Zeigt nur Name, Ort und Art. Nummer, Straße und Nachricht stehen nur in uschiWeb.
  */
 class TerminanfrageBenachrichtigung
 {
@@ -37,10 +37,10 @@ class TerminanfrageBenachrichtigung
     {
         return [
             'topic'    => $kanal,
-            'title'    => $anfrage->dringend ? 'DRINGENDE Terminanfrage' : 'Neue Terminanfrage',
-            'message'  => $anfrage->art_text . ' - ' . $anfrage->ort,
+            'title'    => implode(', ', array_filter([$anfrage->name, $anfrage->ort])),
+            'message'  => ($anfrage->dringend ? 'DRINGEND: ' : '') . $anfrage->art_text,
             'priority' => $anfrage->dringend ? 5 : 4,
-            'tags'     => [$anfrage->dringend ? 'rotating_light' : 'telephone_receiver'],
+            'tags'     => $anfrage->dringend ? ['rotating_light'] : [],
             'click'    => $link,
         ];
     }
