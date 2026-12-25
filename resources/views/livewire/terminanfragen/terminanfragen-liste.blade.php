@@ -67,6 +67,100 @@
                             <div class="mt-2" style="white-space: pre-line; overflow-wrap: anywhere;">{{ $a->nachricht }}</div>
                         @endif
 
+                        {{-- ══ TERMIN VORSCHLAGEN ══ --}}
+                        @if ($a->vorschlag_text)
+                            <div class="mt-3">
+                                <i class="bi bi-calendar-event text-primary"></i> Vorgeschlagen: <strong>{{ $a->vorschlag_text }}</strong>
+                                <div class="small text-muted">
+                                    per {{ $a->vorschlag_weg === 'sms' ? 'SMS' : 'WhatsApp' }} am {{ $a->vorschlag_am?->timezone('Europe/Rome')->format('d.m.Y H:i') }}
+                                </div>
+                            </div>
+                        @endif
+                        @if (! $a->erledigt_at)
+                            <div class="mt-3" wire:ignore wire:key="vorschlag-{{ $a->id }}"
+                                 data-id="{{ $a->id }}" data-name="{{ $a->name }}" data-nummer="{{ $a->telefon_international }}"
+                                 data-datum="{{ $naechsterTag }}" data-text="{{ $standardText[$a->sprache] ?? $standardText['de'] }}"
+                                 x-data="{
+                                     offen: false,
+                                     datum: $el.dataset.datum,
+                                     von: '09:00',
+                                     bis: '12:00',
+                                     text: $el.dataset.text,
+                                     get nachricht() {
+                                         const [j, m, t] = this.datum.split('-');
+                                         const werte = {
+                                             NAME: this.$root.dataset.name,
+                                             DATUM: this.datum ? t + '.' + m + '.' + j : '',
+                                             VON: this.von,
+                                             BIS: this.bis,
+                                             ZEIT: this.von + ' - ' + this.bis,
+                                         };
+                                         return this.text.replace(/\{\{(NAME|DATUM|VON|BIS|ZEIT)\}\}/g, (alles, feld) => werte[feld]);
+                                     },
+                                     get bereit() { return this.datum && this.von && this.bis && this.von < this.bis && this.text.trim() !== ''; },
+                                     get sms() {
+                                         const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+                                         return 'sms:+' + this.$root.dataset.nummer + (ios ? '&' : '?') + 'body=' + encodeURIComponent(this.nachricht);
+                                     },
+                                     get whatsapp() { return 'https://wa.me/' + this.$root.dataset.nummer + '?text=' + encodeURIComponent(this.nachricht); },
+                                     gesendet(weg) {
+                                         this.$wire.vorschlagMerken(Number(this.$root.dataset.id), this.datum, this.von, this.bis, weg);
+                                         this.offen = false;
+                                     },
+                                 }">
+                                <button type="button" class="btn btn-primary btn-sm" x-on:click="offen = ! offen">
+                                    <i class="bi bi-calendar-plus"></i> Termin vorschlagen
+                                </button>
+
+                                <div class="border rounded p-2 mt-2" x-show="offen" x-cloak style="display: none;">
+                                    <div class="row g-2 mb-2">
+                                        <div class="col-12 col-sm-5">
+                                            <label class="form-label small mb-1">Datum</label>
+                                            <input type="date" class="form-control form-control-sm" x-model="datum">
+                                        </div>
+                                        <div class="col-6 col-sm">
+                                            <label class="form-label small mb-1">Von</label>
+                                            <input type="time" class="form-control form-control-sm" x-model="von">
+                                        </div>
+                                        <div class="col-6 col-sm">
+                                            <label class="form-label small mb-1">Bis</label>
+                                            <input type="time" class="form-control form-control-sm" x-model="bis">
+                                        </div>
+                                    </div>
+
+                                    <select class="form-select form-select-sm mb-2" aria-label="Vorlage"
+                                            x-on:change="text = $event.target.value || $root.dataset.text">
+                                        <option value="">Standardtext ({{ $a->sprache === 'it' ? 'Italienisch' : 'Deutsch' }})</option>
+                                        @foreach ($vorlagen as $vorlage)
+                                            <option value="{{ $vorlage->text }}">{{ $vorlage->anzeige_name }}</option>
+                                        @endforeach
+                                    </select>
+
+                                    <textarea class="form-control form-control-sm mb-2" rows="5" aria-label="Nachricht" x-model="text"></textarea>
+
+                                    <div class="small text-muted">So bekommt es der Kunde:</div>
+                                    <div class="bg-light text-dark rounded p-2 mb-2 small" style="white-space: pre-wrap; overflow-wrap: anywhere;" x-text="nachricht"></div>
+
+                                    @if ($a->ist_festnetz)
+                                        <div class="small text-danger mb-2">Festnetznummer: SMS und WhatsApp kommen dort meist nicht an. Besser anrufen.</div>
+                                    @endif
+                                    <div class="small text-danger mb-2" x-show="! bereit">Bitte Datum, Uhrzeit (Von vor Bis) und Text prüfen.</div>
+
+                                    <div x-show="bereit">
+                                      <div class="d-flex gap-2">
+                                        <a class="btn btn-outline-primary btn-sm" x-bind:href="sms" x-on:click="gesendet('sms')">
+                                            <i class="bi bi-chat-dots"></i> SMS
+                                        </a>
+                                        <a class="btn btn-success btn-sm" target="_blank" rel="noopener" x-bind:href="whatsapp" x-on:click="gesendet('whatsapp')">
+                                            <i class="bi bi-whatsapp"></i> WhatsApp
+                                        </a>
+                                        <a class="btn btn-link btn-sm ms-auto" href="{{ route('textvorschlaege.index') }}" target="_blank">Vorlagen verwalten</a>
+                                      </div>
+                                    </div>
+                                </div>
+                            </div>
+                        @endif
+
                         {{-- ══ GEBÄUDE ══ --}}
                         <div class="mt-3 pt-3 border-top">
                             @if ($g = $a->gebaeude)
