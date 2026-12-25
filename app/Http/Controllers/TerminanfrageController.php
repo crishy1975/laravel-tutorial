@@ -4,6 +4,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Terminanfrage;
+use App\Services\TerminanfrageBenachrichtigung;
 use App\Services\TerminanfrageSuche;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -47,6 +48,9 @@ class TerminanfrageController extends Controller
         }
 
         $anfrage = Terminanfrage::create($daten);
+
+        // Handy-Nachricht erst nach der Antwort senden, damit der Kunde nicht wartet
+        app()->terminating(fn () => app(TerminanfrageBenachrichtigung::class)->senden($anfrage));
 
         return response()->json(['id' => $anfrage->id], 201);
     }

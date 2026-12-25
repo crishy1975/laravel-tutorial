@@ -161,6 +161,32 @@ class TerminanfrageSuche
         return ['', ''];
     }
 
+    /** Kundendaten so aufgeteilt, wie sie das Formular "Gebäude anlegen" erwartet */
+    public static function gebaeudeDaten(array $anfrage): array
+    {
+        [$strasse, $nummer, $zusatz] = self::teileStrasse($anfrage['strasse'] ?? '');
+        preg_match('/\b(?:int|interno)\b\.?\s*(\w+)/iu', $anfrage['strasse'] ?? '', $intern);
+        preg_match('/\b\d{5}\b/', $anfrage['ort'] ?? '', $plz);
+        $ort = trim(preg_replace('/\b\d{5}\b/', '', $anfrage['ort'] ?? ''), " ,-\t");
+
+        return array_filter([
+            'gebaeude_name' => $anfrage['name'] ?? '',
+            'strasse'       => $strasse,
+            'hausnummer'    => $nummer . ($zusatz !== '' ? '/' . $zusatz : ''),
+            'intern'        => $intern[1] ?? '',
+            'plz'           => $plz[0] ?? '',
+            'wohnort'       => $ort,
+            self::telefonfeld($anfrage['telefon'] ?? '') => $anfrage['telefon'] ?? '',
+            'email'         => $anfrage['email'] ?? '',
+        ], fn ($wert) => $wert !== '' && $wert !== null);
+    }
+
+    /** Italienische Handynummern beginnen mit 3, Festnetz mit 0 */
+    public static function telefonfeld(string $nummer): string
+    {
+        return str_starts_with(self::nurZiffern($nummer), '3') ? 'handy' : 'telefon';
+    }
+
     /** Letztes Wort des normalisierten Namens: "Via Luigi Galvani" und "Galvanistr." => GALVANI */
     private function strassenSchluessel(string $strasse): string
     {
