@@ -4,11 +4,11 @@
         <h4 class="mb-0"><i class="bi bi-telephone-inbound"></i> Terminanfragen</h4>
         <div class="btn-group">
             <button type="button" wire:click="zeige('offen')"
-                    class="btn btn-sm {{ $status === 'offen' ? 'btn-primary' : 'btn-outline-primary' }}">
+                    class="btn btn-sm {{ $anfrage === '' && $status === 'offen' ? 'btn-primary' : 'btn-outline-primary' }}">
                 Offen ({{ $anzahlOffen }})
             </button>
             <button type="button" wire:click="zeige('erledigt')"
-                    class="btn btn-sm {{ $status === 'erledigt' ? 'btn-primary' : 'btn-outline-primary' }}">
+                    class="btn btn-sm {{ $anfrage === '' && $status === 'erledigt' ? 'btn-primary' : 'btn-outline-primary' }}">
                 Erledigt
             </button>
         </div>
@@ -163,6 +163,43 @@
                         <a href="tel:{{ $a->telefon_link }}" class="btn btn-success btn-sm">
                             <i class="bi bi-telephone"></i> {{ $a->telefon }}
                         </a>
+                        {{-- Termin-Text in die Zwischenablage --}}
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-text="{{ $a->kalender_text }}" data-link="{{ $a->uschiweb_link }}"
+                                x-data="{
+                                    ok: false,
+                                    async kopieren() {
+                                        const text = this.$root.dataset.text;
+                                        const link = this.$root.dataset.link;
+                                        const html = document.createElement('div');
+                                        text.split('\n').forEach((zeile, i) => {
+                                            if (i) html.append(document.createElement('br'));
+                                            if (zeile !== link) return html.append(zeile);
+                                            const a = document.createElement('a');
+                                            a.href = link;
+                                            a.textContent = 'In uschiWeb öffnen';
+                                            html.append(a);
+                                        });
+                                        try {
+                                            {{-- Mit Link für Kalender, die formatierten Text annehmen, sonst reiner Text --}}
+                                            await navigator.clipboard.write([new ClipboardItem({
+                                                'text/html': new Blob([html.innerHTML], { type: 'text/html' }),
+                                                'text/plain': new Blob([text], { type: 'text/plain' }),
+                                            })]);
+                                        } catch (e) {
+                                            const feld = document.createElement('textarea');
+                                            feld.value = text;
+                                            document.body.append(feld);
+                                            feld.select();
+                                            document.execCommand('copy');
+                                            feld.remove();
+                                        }
+                                        this.ok = true;
+                                        setTimeout(() => this.ok = false, 2000);
+                                    }
+                                }"
+                                x-on:click="kopieren()">
+                            <i class="bi bi-calendar-plus"></i> <span x-text="ok ? 'Kopiert' : 'Für Kalender kopieren'">Für Kalender kopieren</span>
+                        </button>
                         @if ($a->erledigt_at)
                             <button type="button" class="btn btn-outline-secondary btn-sm" wire:click="wiederOeffnen({{ $a->id }})">
                                 Wieder öffnen
@@ -183,7 +220,7 @@
         @empty
             <div class="col-12">
                 <div class="alert alert-light border mb-0">
-                    {{ $status === 'offen' ? 'Keine offenen Anfragen.' : 'Noch keine erledigten Anfragen.' }}
+                    {{ $anfrage !== '' ? 'Diese Anfrage gibt es nicht mehr.' : ($status === 'offen' ? 'Keine offenen Anfragen.' : 'Noch keine erledigten Anfragen.') }}
                 </div>
             </div>
         @endforelse

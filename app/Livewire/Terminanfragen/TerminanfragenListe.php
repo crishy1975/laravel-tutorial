@@ -23,6 +23,10 @@ class TerminanfragenListe extends Component
     #[Url]
     public string $status = 'offen';   // offen | erledigt
 
+    // Nur eine bestimmte Anfrage zeigen (Link aus dem Kalender)
+    #[Url(except: '')]
+    public string $anfrage = '';
+
     // Gebäude von Hand suchen: bei welcher Anfrage ist das Suchfeld offen?
     public ?int $sucheFuer = null;
     public string $suchtext = '';
@@ -32,6 +36,7 @@ class TerminanfragenListe extends Component
     public function zeige(string $status): void
     {
         $this->status = $status === 'erledigt' ? 'erledigt' : 'offen';
+        $this->anfrage = '';
         $this->sucheSchliessen();
         $this->resetPage();
     }
@@ -104,9 +109,11 @@ class TerminanfragenListe extends Component
 
     public function render(TerminanfrageZuordnung $zuordnung)
     {
-        $abfrage = $this->status === 'erledigt'
-            ? Terminanfrage::whereNotNull('erledigt_at')->orderByDesc('erledigt_at')
-            : Terminanfrage::offen()->orderByDesc('dringend')->orderBy('created_at');
+        $abfrage = match (true) {
+            $this->anfrage !== ''        => Terminanfrage::whereKey((int) $this->anfrage),
+            $this->status === 'erledigt' => Terminanfrage::whereNotNull('erledigt_at')->orderByDesc('erledigt_at'),
+            default                      => Terminanfrage::offen()->orderByDesc('dringend')->orderBy('created_at'),
+        };
 
         $anfragen = $abfrage->with(['gebaeude', 'dokument'])->paginate(20);
 
