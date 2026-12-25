@@ -15,4 +15,5 @@ Route::post('/terminanfragen/empfang', [TerminanfrageController::class, 'empfang
 Route::middleware(['auth', 'admin'])->prefix('terminanfragen')->name('terminanfragen.')->group(function () {
     Route::get('/', TerminanfragenListe::class)->name('index');
     Route::get('/{anfrage}/foto', [TerminanfrageController::class, 'foto'])->whereNumber('anfrage')->name('foto');
+    Route::get('/{anfrage}/gebaeude-neu', [TerminanfrageController::class, 'gebaeudeNeu'])->whereNumber('anfrage')->name('gebaeude-neu');
 });

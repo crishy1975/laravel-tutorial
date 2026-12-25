@@ -23,6 +23,7 @@ class TerminanfrageZuordnung
 {
     private ?Collection $gebaeude = null;
     private ?array $mappings = null;
+    private ?int $neuestesGebaeude = null;
 
     public function __construct(private TerminanfrageSuche $suche)
     {
@@ -35,7 +36,7 @@ class TerminanfrageZuordnung
     /** @return array{treffer: array, anzahl: int} (eine Stunde gemerkt, damit die Liste schnell bleibt) */
     public function vorschlaege(Terminanfrage $anfrage): array
     {
-        return Cache::remember(self::cacheKey($anfrage->id), now()->addHour(), fn () => $this->suche->finde(
+        return Cache::remember($this->cacheKey($anfrage->id), now()->addHour(), fn () => $this->suche->finde(
             $anfrage->only(['name', 'telefon', 'email', 'strasse', 'ort']),
             $this->alleGebaeude(),
             $this->mappings ??= StrassenMapping::pluck('sort_key', 'strasse_original')->all(),
@@ -44,12 +45,15 @@ class TerminanfrageZuordnung
 
     public function vergessen(int $anfrageId): void
     {
-        Cache::forget(self::cacheKey($anfrageId));
+        Cache::forget($this->cacheKey($anfrageId));
     }
 
-    private static function cacheKey(int $id): string
+    /** Mit der höchsten Gebäude-ID: Ein neu angelegtes Gebäude erscheint sofort als Vorschlag */
+    private function cacheKey(int $id): string
     {
-        return "terminanfrage-vorschlag-{$id}";
+        $this->neuestesGebaeude ??= (int) DB::table('gebaeude')->max('id');
+
+        return "terminanfrage-vorschlag-{$id}-{$this->neuestesGebaeude}";
     }
 
     /** Alle Gebäude mit den Kontaktdaten der Postadresse und des Rechnungsempfängers (eine Abfrage) */
@@ -232,8 +236,7 @@ class TerminanfrageZuordnung
         if (! $g || TerminanfrageSuche::nummerEnthalten($anfrage->telefon, [$g->telefon, $g->handy])) {
             return null;
         }
-        // Italienische Handynummern beginnen mit 3, Festnetz mit 0
-        $feld = preg_match('/^(\+39|0039)?3/', $anfrage->telefon_link) ? 'handy' : 'telefon';
+        $feld = TerminanfrageSuche::telefonfeld($anfrage->telefon);
 
         return $g->{$feld} ? null : $feld;
     }

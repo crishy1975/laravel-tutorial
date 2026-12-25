@@ -4,6 +4,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Terminanfrage;
+use App\Services\TerminanfrageSuche;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -48,6 +49,14 @@ class TerminanfrageController extends Controller
         $anfrage = Terminanfrage::create($daten);
 
         return response()->json(['id' => $anfrage->id], 201);
+    }
+
+    /** Formular "Gebäude anlegen" öffnen, mit den Daten des Kunden vorausgefüllt. */
+    public function gebaeudeNeu(Terminanfrage $anfrage)
+    {
+        return redirect()->route('gebaeude.create')->withInput(TerminanfrageSuche::gebaeudeDaten(
+            $anfrage->only(['name', 'telefon', 'email', 'strasse', 'ort'])
+        ));
     }
 
     /** Foto vom Typenschild anzeigen (nur Admin, siehe Route). */
