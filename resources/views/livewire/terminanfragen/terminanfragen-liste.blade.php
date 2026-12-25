@@ -2,10 +2,17 @@
 <div class="container-fluid py-3" wire:poll.60s>
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h4 class="mb-0"><i class="bi bi-telephone-inbound"></i> Terminanfragen</h4>
+        <button type="button" class="btn btn-success btn-sm ms-sm-auto" wire:click="neu">
+            <i class="bi bi-plus-lg"></i> Neuer Termin
+        </button>
         <div class="btn-group">
             <button type="button" wire:click="zeige('offen')"
                     class="btn btn-sm {{ $anfrage === '' && $status === 'offen' ? 'btn-primary' : 'btn-outline-primary' }}">
                 Offen ({{ $anzahlOffen }})
+            </button>
+            <button type="button" wire:click="zeige('termine')"
+                    class="btn btn-sm {{ $anfrage === '' && $status === 'termine' ? 'btn-primary' : 'btn-outline-primary' }}">
+                Termine ({{ $anzahlTermine }})
             </button>
             <button type="button" wire:click="zeige('erledigt')"
                     class="btn btn-sm {{ $anfrage === '' && $status === 'erledigt' ? 'btn-primary' : 'btn-outline-primary' }}">
@@ -16,6 +23,113 @@
 
     @if ($fehler)
         <div class="alert alert-danger">{{ $fehler }}</div>
+    @endif
+
+    @if ($meldung)
+        <div class="alert alert-success">{{ $meldung }}</div>
+    @endif
+
+    {{-- ══ FORMULAR: NEU / BEARBEITEN ══ --}}
+    @if ($formularOffen)
+        <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(0, 0, 0, .5);" wire:key="formular-{{ $bearbeiteId ?? 'neu' }}">
+            <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+                <form class="modal-content" wire:submit="speichern" novalidate>
+                    <div class="modal-header py-2">
+                        <h5 class="modal-title">{{ $bearbeiteId ? 'Bearbeiten' : 'Neuer Termin' }}</h5>
+                        <button type="button" class="btn-close" aria-label="Schließen" wire:click="formularSchliessen"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row g-2">
+                            <div class="col-12 col-sm-6">
+                                <label class="form-label small mb-1" for="f-datum">Termin am</label>
+                                <input type="date" id="f-datum" class="form-control @error('form.termin_datum') is-invalid @enderror" wire:model="form.termin_datum">
+                                @error('form.termin_datum') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            <div class="col-6 col-sm-3">
+                                <label class="form-label small mb-1" for="f-von">Von</label>
+                                <input type="time" id="f-von" class="form-control @error('form.termin_von') is-invalid @enderror" wire:model="form.termin_von">
+                                @error('form.termin_von') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            <div class="col-6 col-sm-3">
+                                <label class="form-label small mb-1" for="f-bis">Bis</label>
+                                <input type="time" id="f-bis" class="form-control @error('form.termin_bis') is-invalid @enderror" wire:model="form.termin_bis">
+                                @error('form.termin_bis') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            <div class="col-12 small text-muted">Ohne Datum bleibt der Eintrag unter „Offen“.</div>
+
+                            <div class="col-12 col-sm-7">
+                                <label class="form-label small mb-1" for="f-art">Worum geht es?</label>
+                                <select id="f-art" class="form-select" wire:model.live="form.art">
+                                    @foreach (\App\Models\Terminanfrage::ARTEN as $wert => $text)
+                                        <option value="{{ $wert }}">{{ $text }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-12 col-sm-5">
+                                <label class="form-label small mb-1" for="f-sprache">Sprache des Kunden</label>
+                                <select id="f-sprache" class="form-select" wire:model="form.sprache">
+                                    <option value="de">Deutsch</option>
+                                    <option value="it">Italienisch</option>
+                                </select>
+                            </div>
+
+                            <div class="col-12 col-sm-6">
+                                <label class="form-label small mb-1" for="f-name">Name *</label>
+                                <input type="text" id="f-name" class="form-control @error('form.name') is-invalid @enderror" maxlength="100" wire:model="form.name">
+                                @error('form.name') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <label class="form-label small mb-1" for="f-telefon">Telefon *</label>
+                                <input type="tel" id="f-telefon" class="form-control @error('form.telefon') is-invalid @enderror" maxlength="40" wire:model="form.telefon">
+                                @error('form.telefon') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            <div class="col-12 col-sm-7">
+                                <label class="form-label small mb-1" for="f-strasse">Straße und Hausnummer</label>
+                                <input type="text" id="f-strasse" class="form-control" maxlength="120" wire:model="form.strasse">
+                            </div>
+                            <div class="col-12 col-sm-5">
+                                <label class="form-label small mb-1" for="f-ort">Ort</label>
+                                <input type="text" id="f-ort" class="form-control" maxlength="80" wire:model="form.ort">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small mb-1" for="f-email">E-Mail</label>
+                                <input type="email" id="f-email" class="form-control @error('form.email') is-invalid @enderror" maxlength="150" wire:model="form.email">
+                                @error('form.email') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+
+                            @if (($form['art'] ?? '') === 'pellet')
+                                <div class="col-12 col-sm-6" wire:key="f-modell-feld">
+                                    <label class="form-label small mb-1" for="f-modell">Marke und Modell</label>
+                                    <input type="text" id="f-modell" class="form-control" maxlength="100" wire:model="form.modell">
+                                </div>
+                                <div class="col-12 col-sm-6" wire:key="f-serie-feld">
+                                    <label class="form-label small mb-1" for="f-serie">Seriennummer</label>
+                                    <input type="text" id="f-serie" class="form-control" maxlength="60" wire:model="form.seriennummer">
+                                </div>
+                            @endif
+
+                            <div class="col-12" wire:key="f-notiz-feld">
+                                <label class="form-label small mb-1" for="f-notiz">Notiz</label>
+                                <textarea id="f-notiz" class="form-control" rows="3" maxlength="3000" wire:model="form.nachricht"></textarea>
+                            </div>
+                            <div class="col-12" wire:key="f-dringend-feld">
+                                <div class="form-check">
+                                    <input type="checkbox" id="f-dringend" class="form-check-input" wire:model="form.dringend">
+                                    <label class="form-check-label" for="f-dringend">Dringend</label>
+                                </div>
+                            </div>
+                        </div>
+                        @if ($fehler)
+                            <div class="alert alert-danger mt-3 mb-0">{{ $fehler }}</div>
+                        @endif
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button" class="btn btn-secondary" wire:click="formularSchliessen">Abbrechen</button>
+                        <button type="submit" class="btn btn-success" wire:loading.attr="disabled" wire:target="speichern">Speichern</button>
+                    </div>
+                </form>
+            </div>
+        </div>
     @endif
 
     <div class="row g-3">
@@ -38,7 +152,9 @@
 
                         <h5 class="mb-1">{{ $a->name }}</h5>
                         <div>
-                            <a href="{{ $a->karten_link }}" target="_blank" rel="noopener">{{ $a->strasse }}, {{ $a->ort }}</a>
+                            @if ($a->adresse)
+                                <a href="{{ $a->karten_link }}" target="_blank" rel="noopener">{{ $a->adresse }}</a>
+                            @endif
                         </div>
                         @if ($a->email)
                             <div><a href="mailto:{{ $a->email }}">{{ $a->email }}</a></div>
@@ -68,16 +184,29 @@
                         @endif
 
                         {{-- ══ TERMIN VORSCHLAGEN ══ --}}
+                        @if ($a->termin_text)
+                            <div class="mt-3 p-2 rounded bg-success-subtle text-success-emphasis">
+                                <i class="bi bi-calendar-check"></i> Termin: <strong>{{ $a->termin_text }}</strong>
+                                @if ($a->termin_datum->toDateString() < now('Europe/Rome')->toDateString() && ! $a->erledigt_at)
+                                    <span class="badge bg-warning text-dark">vorbei</span>
+                                @endif
+                            </div>
+                        @endif
                         @if ($a->vorschlag_text)
                             <div class="mt-3">
                                 <i class="bi bi-calendar-event text-primary"></i> Vorgeschlagen: <strong>{{ $a->vorschlag_text }}</strong>
                                 <div class="small text-muted">
                                     per {{ $a->vorschlag_weg === 'sms' ? 'SMS' : 'WhatsApp' }} am {{ $a->vorschlag_am?->timezone('Europe/Rome')->format('d.m.Y H:i') }}
                                 </div>
+                                @if (! $a->erledigt_at)
+                                    <button type="button" class="btn btn-outline-success btn-sm mt-1" wire:click="zusagen({{ $a->id }})">
+                                        <i class="bi bi-check2-circle"></i> Kunde hat zugesagt
+                                    </button>
+                                @endif
                             </div>
                         @endif
                         @if (! $a->erledigt_at)
-                            <div class="mt-3" wire:ignore wire:key="vorschlag-{{ $a->id }}"
+                            <div class="mt-3" wire:ignore wire:key="vorschlag-{{ $a->id }}-{{ $a->updated_at?->timestamp }}"
                                  data-id="{{ $a->id }}" data-name="{{ $a->name }}" data-nummer="{{ $a->telefon_international }}"
                                  data-datum="{{ $naechsterTag }}" data-text="{{ $standardText[$a->sprache] ?? $standardText['de'] }}"
                                  x-data="{
@@ -257,6 +386,9 @@
                         <a href="tel:{{ $a->telefon_link }}" class="btn btn-success btn-sm">
                             <i class="bi bi-telephone"></i> {{ $a->telefon }}
                         </a>
+                        <button type="button" class="btn btn-outline-primary btn-sm" wire:click="bearbeiten({{ $a->id }})">
+                            <i class="bi bi-pencil"></i> Bearbeiten
+                        </button>
                         <a href="{{ $a->google_kalender_link }}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm">
                             <i class="bi bi-google"></i> In Google Kalender
                         </a>
@@ -317,7 +449,7 @@
         @empty
             <div class="col-12">
                 <div class="alert alert-light border mb-0">
-                    {{ $anfrage !== '' ? 'Diese Anfrage gibt es nicht mehr.' : ($status === 'offen' ? 'Keine offenen Anfragen.' : 'Noch keine erledigten Anfragen.') }}
+                    {{ $anfrage !== '' ? 'Diese Anfrage gibt es nicht mehr.' : (['offen' => 'Keine offenen Anfragen.', 'termine' => 'Keine Termine eingetragen.'][$status] ?? 'Noch keine erledigten Anfragen.') }}
                 </div>
             </div>
         @endforelse
