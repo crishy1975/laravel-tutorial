@@ -24,6 +24,7 @@ class Terminanfrage extends Model
         'nachricht', 'dringend', 'sprache', 'erledigt_at',
         'gebaeude_id', 'dokument_id', 'log_id',
         'vorschlag_datum', 'vorschlag_von', 'vorschlag_bis', 'vorschlag_weg', 'vorschlag_am',
+        'termin_datum', 'termin_von', 'termin_bis',
     ];
 
     protected $casts = [
@@ -32,6 +33,7 @@ class Terminanfrage extends Model
         'erledigt_at'           => 'datetime',
         'vorschlag_datum'       => 'date',
         'vorschlag_am'          => 'datetime',
+        'termin_datum'          => 'date',
     ];
 
     protected static function booted(): void
@@ -60,9 +62,29 @@ class Terminanfrage extends Model
         return $this->foto ?: $this->dokument?->pfad;
     }
 
+    /** Noch zu bearbeiten: nicht erledigt und noch kein fester Termin */
     public function scopeOffen(Builder $query): Builder
     {
-        return $query->whereNull('erledigt_at');
+        return $query->whereNull('erledigt_at')->whereNull('termin_datum');
+    }
+
+    /** Termin steht fest, Arbeit noch nicht erledigt */
+    public function scopeMitTermin(Builder $query): Builder
+    {
+        return $query->whereNull('erledigt_at')->whereNotNull('termin_datum');
+    }
+
+    public function getAdresseAttribute(): string
+    {
+        return implode(', ', array_filter([$this->strasse, $this->ort]));
+    }
+
+    /** "28.12.2026, 09:00 - 12:00" oder null */
+    public function getTerminTextAttribute(): ?string
+    {
+        return $this->termin_datum
+            ? $this->termin_datum->format('d.m.Y') . ", {$this->termin_von} - {$this->termin_bis}"
+            : null;
     }
 
     public function getArtTextAttribute(): string
@@ -111,9 +133,11 @@ class Terminanfrage extends Model
     {
         return implode("\n", array_filter([
             ($this->dringend ? 'DRINGEND: ' : '') . "{$this->art_text}: {$this->name}",
-            "{$this->strasse}, {$this->ort}",
+            $this->adresse,
             "Tel. {$this->telefon}",
-            $this->vorschlag_text ? "Vorgeschlagen: {$this->vorschlag_text}" : null,
+            $this->termin_text
+                ? "Termin: {$this->termin_text}"
+                : ($this->vorschlag_text ? "Vorgeschlagen: {$this->vorschlag_text}" : null),
             $this->gebaeude ? "Codex: {$this->gebaeude->codex}" : null,
             $this->modell ? "Modell: {$this->modell}" : null,
             $this->seriennummer ? "Seriennummer: {$this->seriennummer}" : null,
@@ -122,7 +146,7 @@ class Terminanfrage extends Model
         ]));
     }
 
-    /** Neuer Termin im Google Kalender, ausgefüllt mit dem vorgeschlagenen Datum. Speichern muss man dort selbst. */
+    /** Neuer Termin im Google Kalender, ausgefüllt mit dem Termin (oder dem Vorschlag). Speichern muss man dort selbst. */
     public function getGoogleKalenderLinkAttribute(): string
     {
         [$titel, $beschreibung] = explode("\n", $this->kalender_text, 2);
@@ -130,14 +154,15 @@ class Terminanfrage extends Model
         $daten = [
             'action'   => 'TEMPLATE',
             'text'     => $titel,
-            'details'  => preg_replace('/^Vorgeschlagen: .*\n/m', '', $beschreibung),
-            'location' => "{$this->strasse}, {$this->ort}",
+            'details'  => preg_replace('/^(Termin|Vorgeschlagen): \d.*\n/m', '', $beschreibung, 1),
+            'location' => $this->adresse,
         ];
 
-        if ($this->vorschlag_datum) {
-            $tag = $this->vorschlag_datum->format('Ymd');
+        $art = $this->termin_datum ? 'termin' : 'vorschlag';
+        if ($datum = $this->{"{$art}_datum"}) {
+            $tag = $datum->format('Ymd');
             $zeit = fn (string $uhr) => $tag . 'T' . str_replace(':', '', $uhr) . '00';
-            $daten['dates'] = $zeit($this->vorschlag_von) . '/' . $zeit($this->vorschlag_bis);
+            $daten['dates'] = $zeit($this->{"{$art}_von"}) . '/' . $zeit($this->{"{$art}_bis"});
             $daten['ctz'] = 'Europe/Rome';
         }
 
@@ -160,6 +185,6 @@ class Terminanfrage extends Model
 
     public function getKartenLinkAttribute(): string
     {
-        return 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode("{$this->strasse}, {$this->ort}");
+        return 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($this->adresse);
     }
 }
