@@ -134,7 +134,7 @@ class Terminanfrage extends Model
         return implode("\n", array_filter([
             ($this->dringend ? 'DRINGEND: ' : '') . "{$this->art_text}: {$this->name}",
             $this->adresse,
-            "Tel. {$this->telefon}",
+            $this->telefon ? "Tel. {$this->telefon}" : null,
             $this->termin_text
                 ? "Termin: {$this->termin_text}"
                 : ($this->vorschlag_text ? "Vorgeschlagen: {$this->vorschlag_text}" : null),

@@ -8,6 +8,7 @@ use App\Models\Terminanfrage;
 use App\Models\Textvorschlag;
 use App\Services\TerminanfrageZuordnung;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -47,6 +48,39 @@ class TerminanfragenListe extends Component
     public ?int $bearbeiteId = null;   // null = neu
     public array $form = [];
 
+    // Termin aus der Reinigungsplanung: wird beim Speichern mit diesem Gebäude verknüpft
+    public ?int $formGebaeudeId = null;
+    public string $formGebaeudeText = '';
+    public ?string $formHinweis = null;
+
+    // Mehrere Gebäude auf einmal: [['id' => 1, 'text' => 'rom12 …', 'hinweis' => ?string], …]
+    public array $formMehrere = [];
+
+    private const HOECHSTENS = 100;
+
+    /** Aufruf aus der Reinigungsplanung: /terminanfragen?gebaeude=1 oder ?gebaeude=1,2,3 */
+    public function mount(): void
+    {
+        $werte = request()->query('gebaeude');
+        $ids = is_string($werte) ? array_filter(array_map('intval', explode(',', $werte)), fn ($id) => $id > 0) : [];
+        if (! $ids) {
+            return;
+        }
+
+        $gebaeude = $this->holeGebaeude(array_slice(array_unique($ids), 0, self::HOECHSTENS));
+        if (count($gebaeude) === 1) {
+            $this->neuFuerGebaeude($gebaeude->first());
+        } elseif (count($gebaeude) > 1) {
+            $this->neuFuerMehrere($gebaeude);
+        }
+    }
+
+    /** Gebäude mit Kontaktadressen, sortiert wie in der Reinigungsplanung */
+    private function holeGebaeude(array $ids)
+    {
+        return Gebaeude::with(['postadresse', 'rechnungsempfaenger'])->whereIn('id', $ids)->sortByAddress()->get();
+    }
+
     public function zeige(string $status): void
     {
         $this->status = in_array($status, ['termine', 'erledigt'], true) ? $status : 'offen';
@@ -76,6 +110,7 @@ class TerminanfragenListe extends Component
     public function neu(): void
     {
         $this->bearbeiteId = null;
+        $this->gebaeudeAusFormular(null);
         $this->form = [
             'art' => 'reinigung', 'name' => '', 'telefon' => '', 'strasse' => '', 'ort' => '', 'email' => '',
             'modell' => '', 'seriennummer' => '', 'nachricht' => '', 'dringend' => false, 'sprache' => 'de',
@@ -84,10 +119,85 @@ class TerminanfragenListe extends Component
         $this->formularZeigen();
     }
 
+    private function neuFuerGebaeude(Gebaeude $g): void
+    {
+        $this->neu();
+        $this->gebaeudeAusFormular($g);
+        $this->form = array_merge($this->form, $this->kundendaten($g));
+        $this->formHinweis = $this->schonTermin([$g->id])[$g->id] ?? null;
+    }
+
+    private function neuFuerMehrere($gebaeude): void
+    {
+        $this->neu();
+        $hinweise = $this->schonTermin($gebaeude->pluck('id')->all());
+        foreach ($gebaeude as $g) {
+            $this->formMehrere[] = [
+                'id'      => $g->id,
+                'text'    => trim("{$g->codex} {$g->gebaeude_name}") . ', ' . $g->adresse_kurz,
+                'hinweis' => $hinweise[$g->id] ?? null,
+            ];
+        }
+    }
+
+    /** Ein Gebäude aus der Mehrfachauswahl nehmen */
+    public function ausAuswahl(int $gebaeudeId): void
+    {
+        $this->formMehrere = array_values(array_filter($this->formMehrere, fn ($m) => $m['id'] !== $gebaeudeId));
+        if (! $this->formMehrere) {
+            $this->formularSchliessen();
+        }
+    }
+
+    /** Doppelte Termine vermeiden: Hinweis je Gebäude, das schon einen offenen Termin hat */
+    private function schonTermin(array $ids): array
+    {
+        $hinweise = [];
+        foreach (Terminanfrage::mitTermin()->whereIn('gebaeude_id', $ids)->orderByDesc('termin_datum')->get() as $t) {
+            $hinweise[$t->gebaeude_id] = "Hat schon einen Termin: {$t->termin_text}";
+        }
+        return $hinweise;
+    }
+
+    /** Name, Telefon, Adresse und E-Mail für das Terminformular */
+    private function kundendaten(Gebaeude $g): array
+    {
+        // Kontaktdaten vom Gebäude, sonst von der Postadresse oder dem Rechnungsempfänger
+        $quellen = array_filter([$g, $g->postadresse, $g->rechnungsempfaenger]);
+        $erste = function (string ...$felder) use ($quellen): string {
+            foreach ($quellen as $quelle) {
+                foreach ($felder as $feld) {
+                    if (trim((string) $quelle->{$feld}) !== '') {
+                        return trim((string) $quelle->{$feld});
+                    }
+                }
+            }
+            return '';
+        };
+
+        $strasse = trim("{$g->strasse} {$g->hausnummer}") . ($g->intern ? ", int. {$g->intern}" : '');
+        return [
+            'name'    => mb_substr($g->gebaeude_name ?: ($g->postadresse?->name ?: (string) $g->codex), 0, 100),
+            'telefon' => mb_substr($erste('handy', 'telefon'), 0, 40),
+            'email'   => mb_substr($erste('email'), 0, 150),
+            'strasse' => mb_substr($strasse, 0, 120),
+            'ort'     => mb_substr((string) $g->wohnort, 0, 80),
+        ];
+    }
+
+    private function gebaeudeAusFormular(?Gebaeude $g): void
+    {
+        $this->formGebaeudeId = $g?->id;
+        $this->formGebaeudeText = $g ? trim("{$g->codex} {$g->gebaeude_name}") : '';
+        $this->formHinweis = null;
+        $this->formMehrere = [];
+    }
+
     public function bearbeiten(int $id): void
     {
-        $a = Terminanfrage::findOrFail($id);
+        $a = Terminanfrage::with('gebaeude')->findOrFail($id);
         $this->bearbeiteId = $a->id;
+        $this->gebaeudeAusFormular($a->gebaeude);
         $this->form = array_map(fn ($wert) => $wert ?? '', $a->only([
             'art', 'name', 'telefon', 'strasse', 'ort', 'email', 'modell', 'seriennummer', 'nachricht', 'dringend', 'sprache',
         ])) + [
@@ -111,15 +221,24 @@ class TerminanfragenListe extends Component
     {
         $this->formularOffen = false;
         $this->bearbeiteId = null;
+        $this->gebaeudeAusFormular(null);
+        // ?gebaeude=… aus der Adresse nehmen, sonst öffnet Neuladen das Formular wieder
+        $this->js("const u = new URL(location); if (u.searchParams.has('gebaeude')) { u.searchParams.delete('gebaeude'); history.replaceState(history.state, '', u); }");
         $this->resetErrorBag();
     }
 
     public function speichern(TerminanfrageZuordnung $zuordnung): void
     {
+        if ($this->formMehrere) {
+            $this->mehrereSpeichern();
+            return;
+        }
+
         $daten = $this->validate([
             'form.art'          => 'required|in:reinigung,pellet,anderes',
             'form.name'         => 'required|string|max:100',
-            'form.telefon'      => ['required', 'string', 'max:40', 'regex:/\d.*\d.*\d.*\d.*\d.*\d/'],
+            // Bei verknüpftem Gebäude geht es auch ohne Nummer
+            'form.telefon'      => [$this->formGebaeudeId ? 'nullable' : 'required', 'string', 'max:40', 'regex:/\d.*\d.*\d.*\d.*\d.*\d/'],
             'form.strasse'      => 'nullable|string|max:120',
             'form.ort'          => 'nullable|string|max:80',
             'form.email'        => 'nullable|email|max:150',
@@ -141,10 +260,10 @@ class TerminanfragenListe extends Component
             'form.termin_bis.*'        => 'Bitte die Uhrzeit eintragen.',
         ])['form'];
 
-        // Straße und Ort dürfen in der Tabelle nicht NULL sein, der Rest schon
+        // Telefon, Straße und Ort dürfen in der Tabelle nicht NULL sein, der Rest schon
         foreach ($daten as $feld => $wert) {
             $daten[$feld] = is_string($wert) ? trim($wert) : $wert;
-            if (in_array($feld, ['strasse', 'ort'], true)) {
+            if (in_array($feld, ['telefon', 'strasse', 'ort'], true)) {
                 $daten[$feld] = (string) $daten[$feld];
             } elseif ($daten[$feld] === '') {
                 $daten[$feld] = null;
@@ -157,8 +276,8 @@ class TerminanfragenListe extends Component
         $this->versuche(function () use ($daten, $zuordnung) {
             $anfrage = $this->bearbeiteId
                 ? Terminanfrage::with('gebaeude')->findOrFail($this->bearbeiteId)
-                : new Terminanfrage(['rueckruf' => 'egal']);
-            $this->terminSpeichern($anfrage, $daten);
+                : new Terminanfrage(['rueckruf' => 'egal', 'gebaeude_id' => $this->formGebaeudeId]);
+            DB::transaction(fn () => $this->terminSpeichern($anfrage, $daten));
             $zuordnung->vergessen($anfrage->id);   // Name oder Nummer geändert: neu suchen
 
             $this->meldung = ($this->bearbeiteId ? 'Änderungen gespeichert' : 'Eingetragen') . ": {$anfrage->name}"
@@ -176,6 +295,48 @@ class TerminanfragenListe extends Component
         }
     }
 
+    /** Derselbe Termin für alle ausgewählten Gebäude: ein Eintrag je Gebäude, alles oder nichts */
+    private function mehrereSpeichern(): void
+    {
+        $daten = $this->validate([
+            'form.art'          => 'required|in:reinigung,pellet,anderes',
+            'form.nachricht'    => 'nullable|string|max:3000',
+            'form.dringend'     => 'boolean',
+            'form.termin_datum' => 'required|date_format:Y-m-d',
+            'form.termin_von'   => 'required|date_format:H:i',
+            'form.termin_bis'   => 'required|date_format:H:i|after:form.termin_von',
+        ], [
+            'form.termin_datum.*'   => 'Bitte ein Datum wählen.',
+            'form.termin_von.*'     => 'Bitte die Uhrzeit eintragen.',
+            'form.termin_bis.after' => '„Bis“ muss nach „Von“ liegen.',
+            'form.termin_bis.*'     => 'Bitte die Uhrzeit eintragen.',
+        ])['form'];
+        $daten['nachricht'] = trim((string) ($daten['nachricht'] ?? '')) ?: null;
+
+        $this->versuche(function () use ($daten) {
+            $gebaeude = $this->holeGebaeude(array_column($this->formMehrere, 'id'));
+
+            DB::transaction(function () use ($gebaeude, $daten) {
+                foreach ($gebaeude as $g) {
+                    $kunde = $this->kundendaten($g);
+                    $kunde['email'] = $kunde['email'] ?: null;
+                    $anfrage = new Terminanfrage(['rueckruf' => 'egal', 'sprache' => 'de', 'gebaeude_id' => $g->id]);
+                    $this->terminSpeichern($anfrage, $kunde + $daten);
+                }
+            });
+
+            $this->meldung = count($gebaeude) . ' Termine eingetragen: '
+                . Carbon::parse($daten['termin_datum'])->format('d.m.Y') . ", {$daten['termin_von']} - {$daten['termin_bis']}";
+            $this->anfrage = '';
+            $this->status = 'termine';
+            $this->resetPage();
+        });
+
+        if (! $this->fehler) {
+            $this->formularSchliessen();
+        }
+    }
+
     /** Kunde hat den Vorschlag angenommen: Vorschlag wird zum festen Termin */
     public function zusagen(int $id): void
     {
@@ -184,11 +345,11 @@ class TerminanfragenListe extends Component
             if (! $a->vorschlag_datum) {
                 return;
             }
-            $this->terminSpeichern($a, [
+            DB::transaction(fn () => $this->terminSpeichern($a, [
                 'termin_datum' => $a->vorschlag_datum,
                 'termin_von'   => $a->vorschlag_von,
                 'termin_bis'   => $a->vorschlag_bis,
-            ]);
+            ]));
             $this->meldung = "Termin steht: {$a->name}, {$a->termin_text}. Du findest ihn jetzt unter „Termine“.";
         });
     }
@@ -197,6 +358,7 @@ class TerminanfragenListe extends Component
     private function terminSpeichern(Terminanfrage $anfrage, array $daten): void
     {
         $vorher = $anfrage->termin_text;
+        $vorherDatum = $anfrage->termin_datum?->toDateString();
         $anfrage->fill($daten);
         $nachher = $anfrage->termin_text;
         if ($vorher !== $nachher) {
@@ -211,6 +373,22 @@ class TerminanfragenListe extends Component
                 $vorher === null  => "Termin vereinbart: {$nachher}",
                 default           => "Termin verschoben: {$vorher} → {$nachher}",
             });
+            $this->reinigungAnkuendigen($anfrage, $vorherDatum);
+        }
+    }
+
+    /** Reinigungsplanung mitziehen: Termin vereinbart = "Angekündigt", abgesagt = wieder "Offen" */
+    private function reinigungAnkuendigen(Terminanfrage $anfrage, ?string $vorherDatum): void
+    {
+        $g = $anfrage->gebaeude;
+        if (! $g || $anfrage->art !== 'reinigung' || ! $g->faellig) {
+            return;
+        }
+
+        if ($anfrage->termin_datum) {
+            $g->update(['angekuendigt_fuer' => $anfrage->termin_datum->toDateString(), 'angekuendigt_am' => now()]);
+        } elseif ($vorherDatum && $g->angekuendigt_fuer?->toDateString() === $vorherDatum) {
+            $g->update(['angekuendigt_fuer' => null, 'angekuendigt_am' => null]);
         }
     }
 
@@ -301,7 +479,7 @@ class TerminanfragenListe extends Component
     {
         $abfrage = match (true) {
             $this->anfrage !== ''        => Terminanfrage::whereKey((int) $this->anfrage),
-            $this->status === 'termine'  => Terminanfrage::mitTermin()->orderBy('termin_datum')->orderBy('termin_von'),
+            $this->status === 'termine'  => Terminanfrage::mitTermin()->orderBy('termin_datum')->orderBy('termin_von')->orderBy('id'),
             $this->status === 'erledigt' => Terminanfrage::whereNotNull('erledigt_at')->orderByDesc('erledigt_at'),
             default                      => Terminanfrage::offen()->orderByDesc('dringend')->orderBy('created_at'),
         };
