@@ -23,12 +23,15 @@ class Terminanfrage extends Model
         'modell', 'seriennummer', 'typenschild_unbekannt', 'foto',
         'nachricht', 'dringend', 'sprache', 'erledigt_at',
         'gebaeude_id', 'dokument_id', 'log_id',
+        'vorschlag_datum', 'vorschlag_von', 'vorschlag_bis', 'vorschlag_weg', 'vorschlag_am',
     ];
 
     protected $casts = [
         'typenschild_unbekannt' => 'boolean',
         'dringend'              => 'boolean',
         'erledigt_at'           => 'datetime',
+        'vorschlag_datum'       => 'date',
+        'vorschlag_am'          => 'datetime',
     ];
 
     protected static function booted(): void
@@ -73,6 +76,36 @@ class Terminanfrage extends Model
         return preg_replace('/[^0-9+]/', '', $this->telefon);
     }
 
+    /** Nummer mit Landesvorwahl, nur Ziffern (für WhatsApp und SMS) */
+    public function getTelefonInternationalAttribute(): string
+    {
+        $nummer = $this->telefon_link;
+        $ziffern = str_replace('+', '', $nummer);
+
+        if (str_starts_with($nummer, '+')) {
+            return $ziffern;
+        }
+        if (str_starts_with($ziffern, '00')) {
+            return substr($ziffern, 2);
+        }
+        // "39 338 1234567" ohne Plus. Kurze Nummern mit 39x sind italienische Handynummern.
+        return strlen($ziffern) >= 12 && str_starts_with($ziffern, '39') ? $ziffern : '39' . $ziffern;
+    }
+
+    /** Italienische Festnetznummer: kann keine SMS empfangen */
+    public function getIstFestnetzAttribute(): bool
+    {
+        return str_starts_with($this->telefon_international, '390');
+    }
+
+    /** "28.12.2026, 09:00 - 12:00" oder null */
+    public function getVorschlagTextAttribute(): ?string
+    {
+        return $this->vorschlag_datum
+            ? $this->vorschlag_datum->format('d.m.Y') . ", {$this->vorschlag_von} - {$this->vorschlag_bis}"
+            : null;
+    }
+
     /** Text zum Einfügen in den Terminkalender */
     public function getKalenderTextAttribute(): string
     {
@@ -80,6 +113,7 @@ class Terminanfrage extends Model
             ($this->dringend ? 'DRINGEND: ' : '') . "{$this->art_text}: {$this->name}",
             "{$this->strasse}, {$this->ort}",
             "Tel. {$this->telefon}",
+            $this->vorschlag_text ? "Vorgeschlagen: {$this->vorschlag_text}" : null,
             $this->gebaeude ? "Codex: {$this->gebaeude->codex}" : null,
             $this->modell ? "Modell: {$this->modell}" : null,
             $this->seriennummer ? "Seriennummer: {$this->seriennummer}" : null,

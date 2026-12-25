@@ -5,7 +5,9 @@ namespace App\Livewire\Terminanfragen;
 
 use App\Models\Gebaeude;
 use App\Models\Terminanfrage;
+use App\Models\Textvorschlag;
 use App\Services\TerminanfrageZuordnung;
+use Illuminate\Support\Carbon;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -17,6 +19,12 @@ use Livewire\WithPagination;
 class TerminanfragenListe extends Component
 {
     use WithPagination;
+
+    /** Standardtext für den Terminvorschlag, in der Sprache der Anfrage */
+    private const VORSCHLAG_TEXT = [
+        'de' => "Guten Tag {{NAME}}, hier ist der Kaminkehrer Resch. Wir können am {{DATUM}} zwischen {{VON}} und {{BIS}} Uhr zu Ihnen kommen. Passt Ihnen das? Bitte antworten Sie kurz auf diese Nachricht. Danke, Resch GmbH",
+        'it' => "Buongiorno {{NAME}}, qui lo spazzacamino Resch. Possiamo venire da voi il {{DATUM}} tra le {{VON}} e le {{BIS}}. Va bene? Vi preghiamo di rispondere brevemente a questo messaggio. Grazie, Resch S.r.l.",
+    ];
 
     protected string $paginationTheme = 'bootstrap';
 
@@ -105,6 +113,38 @@ class TerminanfragenListe extends Component
         }
     }
 
+    // ── Termin vorschlagen ─────────────────────────────────────────
+
+    /** Merkt sich, welcher Termin dem Kunden per SMS oder WhatsApp vorgeschlagen wurde */
+    public function vorschlagMerken(int $id, string $datum, string $von, string $bis, string $weg): void
+    {
+        $uhrzeit = '/^([01]\d|2[0-3]):[0-5]\d$/';
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum) || ! preg_match($uhrzeit, $von) || ! preg_match($uhrzeit, $bis)
+            || ! in_array($weg, ['sms', 'whatsapp'], true)) {
+            $this->fehler = 'Der Terminvorschlag wurde nicht gespeichert: Datum oder Uhrzeit fehlt.';
+            return;
+        }
+
+        $this->versuche(function () use ($id, $datum, $von, $bis, $weg) {
+            $anfrage = Terminanfrage::with('gebaeude')->findOrFail($id);
+            $anfrage->fill([
+                'vorschlag_datum' => Carbon::parse($datum),
+                'vorschlag_von'   => $von,
+                'vorschlag_bis'   => $bis,
+                'vorschlag_weg'   => $weg,
+            ]);
+            $neu = $anfrage->isDirty();   // zweimal derselbe Vorschlag: nur ein Vermerk
+            $anfrage->vorschlag_am = now();
+            $anfrage->save();
+
+            if ($neu) {
+                $anfrage->gebaeude?->notizHinzufuegen(
+                    "Termin vorgeschlagen: {$anfrage->vorschlag_text}, per " . ($weg === 'sms' ? 'SMS' : 'WhatsApp') . " an {$anfrage->name}"
+                );
+            }
+        });
+    }
+
     // ── Anzeige ────────────────────────────────────────────────────
 
     public function render(TerminanfrageZuordnung $zuordnung)
@@ -132,6 +172,11 @@ class TerminanfragenListe extends Component
             'vorschlaege'      => $vorschlaege,
             'gebaeude'         => $ids->isEmpty() ? collect() : Gebaeude::findMany($ids)->keyBy('id'),
             'suchergebnisse'   => $this->sucheGebaeude(),
+            'vorlagen'         => Textvorschlag::aktiv()
+                ->whereIn('kategorie', ['termin_vorschlag', 'reinigung_nachricht'])
+                ->orderByDesc('kategorie')->orderBy('titel')->get(),
+            'standardText'     => self::VORSCHLAG_TEXT,
+            'naechsterTag'     => now('Europe/Rome')->addWeekday()->format('Y-m-d'),
         ]);
     }
 

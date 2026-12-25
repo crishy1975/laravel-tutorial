@@ -1,4 +1,5 @@
 <?php
+// PFAD: app/Models/Textvorschlag.php
 
 namespace App\Models;
 
@@ -26,6 +27,7 @@ class Textvorschlag extends Model
 
     public const KATEGORIEN = [
         'reinigung_nachricht' => 'Reinigung - SMS/WhatsApp',
+        'termin_vorschlag' => 'Terminanfrage - Terminvorschlag',
         'reinigung_bemerkung' => 'Reinigung - Bemerkung',
         'angebot_einleitung' => 'Angebot - Einleitung',
         'angebot_bemerkung_kunde' => 'Angebot - Bemerkung Kunde',
