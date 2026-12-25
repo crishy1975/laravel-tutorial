@@ -257,6 +257,9 @@
                         <a href="tel:{{ $a->telefon_link }}" class="btn btn-success btn-sm">
                             <i class="bi bi-telephone"></i> {{ $a->telefon }}
                         </a>
+                        <a href="{{ $a->google_kalender_link }}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-google"></i> In Google Kalender
+                        </a>
                         {{-- Termin-Text in die Zwischenablage --}}
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-text="{{ $a->kalender_text }}" data-link="{{ $a->uschiweb_link }}"
                                 x-data="{

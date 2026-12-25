@@ -122,6 +122,28 @@ class Terminanfrage extends Model
         ]));
     }
 
+    /** Neuer Termin im Google Kalender, ausgefüllt mit dem vorgeschlagenen Datum. Speichern muss man dort selbst. */
+    public function getGoogleKalenderLinkAttribute(): string
+    {
+        [$titel, $beschreibung] = explode("\n", $this->kalender_text, 2);
+
+        $daten = [
+            'action'   => 'TEMPLATE',
+            'text'     => $titel,
+            'details'  => preg_replace('/^Vorgeschlagen: .*\n/m', '', $beschreibung),
+            'location' => "{$this->strasse}, {$this->ort}",
+        ];
+
+        if ($this->vorschlag_datum) {
+            $tag = $this->vorschlag_datum->format('Ymd');
+            $zeit = fn (string $uhr) => $tag . 'T' . str_replace(':', '', $uhr) . '00';
+            $daten['dates'] = $zeit($this->vorschlag_von) . '/' . $zeit($this->vorschlag_bis);
+            $daten['ctz'] = 'Europe/Rome';
+        }
+
+        return 'https://calendar.google.com/calendar/render?' . http_build_query($daten, '', '&', PHP_QUERY_RFC3986);
+    }
+
     /** Verknüpft: Reinigungsplanung, gefiltert auf das Gebäude. Sonst: direkt zu dieser Anfrage. */
     public function getUschiwebLinkAttribute(): string
     {
