@@ -12,6 +12,7 @@ use Illuminate\Support\Collection;
 
 /**
  * Verbindet Anlagen (vom Amt) mit Gebäuden und sagt, wo heuer schon gemessen wurde.
+ * Nur aktive Anlagen (Feld_x = 1) werden verknüpft. Wird eine später stillgelegt, zählt sie nicht mehr.
  * Vorschläge kommen aus Straße + Hausnummer + Ort + Name, verknüpft wird nur auf Klick.
  */
 class AnlagenZuordnung
@@ -29,7 +30,7 @@ class AnlagenZuordnung
 
     public function verknuepfen(string $kodex, int $gebaeudeId): bool
     {
-        if (! Impianto::where('Feld_a', $kodex)->exists() || ! Gebaeude::whereKey($gebaeudeId)->exists()) {
+        if (! Impianto::where('Feld_a', $kodex)->where('Feld_x', '1')->exists() || ! Gebaeude::whereKey($gebaeudeId)->exists()) {
             return false;
         }
         GebaeudeAnlage::updateOrCreate(['kodex' => $kodex], ['gebaeude_id' => $gebaeudeId]);
@@ -45,18 +46,22 @@ class AnlagenZuordnung
     }
 
     /**
-     * Verknüpfte Gebäude, gelöschte Gebäude zählen nicht.
+     * Verknüpfte Gebäude. Gelöschte Gebäude und stillgelegte Anlagen zählen nicht.
      *
      * @return array<string, Gebaeude> Kodex => Gebäude
      */
     public function gebaeudeJeKodex(?array $kodexe = null): array
     {
         try {
+            $aktiv = Impianto::where('Feld_x', '1')
+                ->when($kodexe !== null, fn ($q) => $q->whereIn('Feld_a', $kodexe))
+                ->pluck('Feld_a')->map(fn ($k) => trim((string) $k))->flip();
+
             return GebaeudeAnlage::query()
                 ->when($kodexe !== null, fn ($q) => $q->whereIn('kodex', $kodexe))
                 ->with('gebaeude:id,codex,gebaeude_name,strasse,hausnummer,intern,plz,wohnort')
                 ->get()
-                ->filter(fn ($v) => $v->gebaeude !== null)
+                ->filter(fn ($v) => $v->gebaeude !== null && $aktiv->has(trim((string) $v->kodex)))
                 ->mapWithKeys(fn ($v) => [$v->kodex => $v->gebaeude])
                 ->all();
         } catch (QueryException $e) {
@@ -69,7 +74,7 @@ class AnlagenZuordnung
     // ───────────────────────── Messung je Gebäude ─────────────────────────
 
     /**
-     * Zustand: gemacht | teilweise | fehlt | inaktiv (nur stillgelegte Anlagen)
+     * Zustand: gemacht | teilweise | fehlt. Eine stillgelegte Anlage zählt nur, wenn sie heuer noch gemessen wurde.
      *
      * @return array<int, array{zustand:string, gesamt:int, gemessen:int, negativ:bool, datum:?string, text:string, kodexe:string[]}>
      */
@@ -120,25 +125,22 @@ class AnlagenZuordnung
             foreach ($verknuepfungen as $v) {
                 $kodex = trim((string) $v->kodex);
                 $anlage = $anlagen->get($kodex);
-                if (! $anlage) {
+                $m = $letzte[$kodex] ?? null;
+                if (! $anlage || (! $m && (string) $anlage->Feld_x !== '1')) {
                     continue;
                 }
                 $kodexe[] = $kodex;
-                $m = $letzte[$kodex] ?? null;
+                $gesamt++;
                 $name = $kodex . ($anlage->Feld_w ? ' ' . $anlage->Feld_w : '');
 
                 if ($m) {
-                    $gesamt++;
                     $gemessen++;
                     $istNegativ = (string) $m->strEsito === '0';
                     $negativ = $negativ || $istNegativ;
                     $neueste = ! $neueste || $m->rang > $neueste->rang ? $m : $neueste;
                     $zeilen[] = "$name: gemessen am {$m->tag}$jahr" . ($istNegativ ? ' (negativ)' : '');
-                } elseif ((string) $anlage->Feld_x === '1') {
-                    $gesamt++;
-                    $zeilen[] = "$name: keine Messung $jahr";
                 } else {
-                    $zeilen[] = "$name: nicht aktiv";
+                    $zeilen[] = "$name: keine Messung $jahr";
                 }
             }
 
@@ -147,7 +149,6 @@ class AnlagenZuordnung
             }
             $ergebnis[(int) $gebaeudeId] = [
                 'zustand'  => match (true) {
-                    $gesamt === 0          => 'inaktiv',
                     $gemessen === $gesamt  => 'gemacht',
                     $gemessen > 0          => 'teilweise',
                     default                => 'fehlt',

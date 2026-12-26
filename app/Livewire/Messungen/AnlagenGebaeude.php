@@ -29,9 +29,6 @@ class AnlagenGebaeude extends Component
     #[Url(except: '')]
     public string $suche = '';
 
-    #[Url(except: false)]
-    public bool $inaktive = false;
-
     /** Gewählter Vorschlag je Anlage: k<Kodex> => Gebäude-ID */
     public array $wahl = [];
 
@@ -41,7 +38,7 @@ class AnlagenGebaeude extends Component
 
     public function updated($feld): void
     {
-        if (in_array($feld, ['ansicht', 'suche', 'inaktive'], true)) {
+        if (in_array($feld, ['ansicht', 'suche'], true)) {
             $this->resetPage();
             $this->sucheFuer = '';
         }
@@ -59,7 +56,7 @@ class AnlagenGebaeude extends Component
         $ok = app(AnlagenZuordnung::class)->verknuepfen($kodex, $gebaeudeId);
 
         $ok ? session()->flash('success', "Anlage $kodex verknüpft.")
-            : session()->flash('error', "Anlage $kodex oder das Gebäude gibt es nicht mehr.");
+            : session()->flash('error', "Anlage $kodex ist nicht aktiv, oder es gibt sie oder das Gebäude nicht mehr.");
         $this->sucheFuer = '';
         $this->gebaeudeSuche = '';
         unset($this->wahl["k$kodex"]);
@@ -99,7 +96,7 @@ class AnlagenGebaeude extends Component
         session()->flash('success', count($neu) . ' Anlage(n) verknüpft.');
     }
 
-    /** Alle Anlagen mit Verknüpfung oder Vorschlägen, gefiltert nach Suche */
+    /** Alle aktiven Anlagen mit Verknüpfung oder Vorschlägen, gefiltert nach Suche */
     private function daten(AnlagenZuordnung $zuordnung): array
     {
         $gebaeude = Gebaeude::query()->toBase()
@@ -107,9 +104,9 @@ class AnlagenGebaeude extends Component
         $links = GebaeudeAnlage::query()->toBase()->pluck('gebaeude_id', 'kodex');
 
         $anlagen = Impianto::query()->toBase()
-            ->when(! $this->inaktive, fn ($q) => $q->where('Feld_x', '1'))
+            ->where('Feld_x', '1')
             ->orderBy('Feld_i')->orderBy('Feld_m')->orderBy('Feld_n')->orderBy('Feld_a')
-            ->get(['Feld_a', 'Feld_h', 'Feld_i', 'Feld_l', 'Feld_m', 'Feld_n', 'Feld_o', 'Feld_w', 'Feld_x', 'Feld_y']);
+            ->get(['Feld_a', 'Feld_h', 'Feld_i', 'Feld_l', 'Feld_m', 'Feld_n', 'Feld_o', 'Feld_w', 'Feld_y']);
 
         $vorschlaege = $zuordnung->vorschlaege(
             $anlagen->reject(fn ($a) => $gebaeude->has($links[$a->Feld_a] ?? 0)),
