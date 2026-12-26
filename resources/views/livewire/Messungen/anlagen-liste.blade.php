@@ -360,7 +360,7 @@
                     <tbody>
                         @foreach($anlagen as $anlage)
                             @php 
-                                $letzteMessung = $anlage->messungenHeuer()
+                                $letzteMessung = $anlage->messungen()->whereRaw('RIGHT(cMIS_DATA, 4) = ?', [(string) $filterJahr])
                                     ->orderByRaw("STR_TO_DATE(cMIS_DATA, '%d%m%Y') DESC")
                                     ->orderBy('cMIS_ORA', 'desc')
                                     ->orderBy('id', 'desc')
@@ -368,7 +368,7 @@
                                 $hatMessung = $letzteMessung !== null;
                                 $istNegativ = $hatMessung && $letzteMessung->strEsito === '0';
                                 // Export-Status: irgendeine Messung im Jahr wurde ans Amt geschickt (konsistent zum Filter)
-                                $letzteExportierteMessung = $anlage->messungenHeuer()
+                                $letzteExportierteMessung = $anlage->messungen()->whereRaw('RIGHT(cMIS_DATA, 4) = ?', [(string) $filterJahr])
                                     ->whereNotNull('exported_at')
                                     ->orderBy('exported_at', 'desc')
                                     ->first();
@@ -481,7 +481,7 @@
             <div class="d-lg-none">
                 @foreach($anlagen as $anlage)
                     @php 
-                        $letzteMessung = $anlage->messungenHeuer()
+                        $letzteMessung = $anlage->messungen()->whereRaw('RIGHT(cMIS_DATA, 4) = ?', [(string) $filterJahr])
                             ->orderByRaw("STR_TO_DATE(cMIS_DATA, '%d%m%Y') DESC")
                             ->orderBy('cMIS_ORA', 'desc')
                             ->orderBy('id', 'desc')
@@ -489,7 +489,7 @@
                         $hatMessung = $letzteMessung !== null;
                         $istNegativ = $hatMessung && $letzteMessung->strEsito === '0';
                         // Export-Status: irgendeine Messung im Jahr wurde ans Amt geschickt (konsistent zum Filter)
-                        $letzteExportierteMessung = $anlage->messungenHeuer()
+                        $letzteExportierteMessung = $anlage->messungen()->whereRaw('RIGHT(cMIS_DATA, 4) = ?', [(string) $filterJahr])
                             ->whereNotNull('exported_at')
                             ->orderBy('exported_at', 'desc')
                             ->first();
