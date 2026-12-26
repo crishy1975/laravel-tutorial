@@ -219,6 +219,17 @@
         </div>
     </div>
 
+    {{-- ⭐ NEU: Rückgängig nach dem Löschen --}}
+    <div id="geloeschtBox" class="alert alert-warning py-2 mb-3 d-none no-print">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="me-auto"><i class="bi bi-trash"></i> <span id="geloeschtText"></span></span>
+            <button type="button" class="btn btn-warning btn-sm" id="geloeschtRueckgaengig">
+                <i class="bi bi-arrow-counterclockwise"></i> Rückgängig
+            </button>
+            <a href="{{ route('gebaeude.papierkorb') }}" class="btn btn-outline-secondary btn-sm">Gelöschte Gebäude</a>
+        </div>
+    </div>
+
     {{-- Aktive Vorlage Anzeige --}}
     <div id="vorlageAktivBox" class="alert alert-success py-2 mb-3 d-none">
         <div class="d-flex justify-content-between align-items-center">
@@ -1173,12 +1184,13 @@
                 <div class="alert alert-warning py-2 small">
                     <strong id="loeschenCodex"></strong> – <span id="loeschenName"></span>
                 </div>
+                <p class="small text-muted mb-0">Unter „Gelöschte Gebäude“ kannst du es wiederherstellen.</p>
                 <input type="hidden" id="loeschenGebaeudeId">
             </div>
             <div class="modal-footer py-2">
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="button" class="btn btn-danger btn-sm" onclick="gebaeudeLoeschen()">
-                    <i class="bi bi-trash"></i> Endgültig löschen
+                    <i class="bi bi-trash"></i> Löschen
                 </button>
             </div>
         </div>
@@ -1380,7 +1392,7 @@ function getVorlageDatum() {
 }
 
 function setAngekuendigt(id, aktiv, termin, quelle) {
-    return fetch('/reinigungsplanung/' + id + '/angekuendigt', {
+    return fetch('{{ url('/reinigungsplanung') }}/' + id + '/angekuendigt', {
         method: 'PATCH',
         headers: {
             'Content-Type': 'application/json',
@@ -1544,7 +1556,7 @@ document.addEventListener('click', function(ev) {
     const alleBtns = document.querySelectorAll('.intern-ctrl[data-id="' + id + '"] .intern-btn');
     alleBtns.forEach(b => b.disabled = true);
 
-    fetch('/reinigungsplanung/' + id + '/intern', {
+    fetch('{{ url('/reinigungsplanung') }}/' + id + '/intern', {
         method: 'PATCH',
         headers: {
             'Content-Type': 'application/json',
@@ -1623,7 +1635,7 @@ function monateSpeichern() {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Speichern...';
 
-    fetch('/reinigungsplanung/' + id + '/monate', {
+    fetch('{{ url('/reinigungsplanung') }}/' + id + '/monate', {
         method: 'PATCH',
         headers: {
             'Content-Type': 'application/json',
@@ -1664,7 +1676,7 @@ function gebaeudeLoeschen() {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Löschen...';
 
-    fetch('/gebaeude/' + id, {
+    fetch('{{ url('/gebaeude') }}/' + id, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -1676,16 +1688,17 @@ function gebaeudeLoeschen() {
     }).then(function(response) {
         if (response.ok || response.type === 'opaqueredirect' || response.status === 0) {
             bootstrap.Modal.getInstance(document.getElementById('modalLoeschen')).hide();
+            geloeschteMerken([id]);
             window.location.reload();
         } else {
             response.text().then(function(t) { alert('Fehler: ' + t); });
             btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-trash"></i> Endgültig löschen';
+            btn.innerHTML = '<i class="bi bi-trash"></i> Löschen';
         }
     }).catch(function(err) {
         alert('Netzwerkfehler: ' + err.message);
         btn.disabled = false;
-        btn.innerHTML = '<i class="bi bi-trash"></i> Endgültig löschen';
+        btn.innerHTML = '<i class="bi bi-trash"></i> Löschen';
     });
 }
 
@@ -1898,7 +1911,7 @@ function bulkAction(action) {
     bulkAuswahlSpeichern();   // ⭐ Kombo-Auswahl für nach dem Neuladen merken
 
     var messages = {
-        'delete': ids.length + ' Gebäude endgültig löschen?',
+        'delete': ids.length + ' Gebäude löschen? Sie lassen sich im Papierkorb wiederherstellen.',
         'tour-remove': 'Tour bei ' + ids.length + ' Gebäuden entfernen?',
         'tour-set': 'Tour bei ' + ids.length + ' Gebäuden setzen?',
         'month-set': 'Monat ' + (document.getElementById('bulkMonatSelect')?.value || '') + ' bei ' + ids.length + ' Gebäuden setzen?',
@@ -1930,7 +1943,7 @@ function bulkAction(action) {
         return;
     }
 
-    fetch('/reinigungsplanung/bulk-action', {
+    fetch('{{ url('/reinigungsplanung/bulk-action') }}', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -1941,6 +1954,7 @@ function bulkAction(action) {
         credentials: 'same-origin'
     }).then(function(response) {
         if (response.ok) {
+            if (action === 'delete') geloeschteMerken(ids);
             window.location.reload();
         } else {
             response.text().then(function(t) { alert('Fehler: ' + t); });
@@ -1949,5 +1963,39 @@ function bulkAction(action) {
         alert('Netzwerkfehler: ' + err.message);
     });
 }
+
+// ⭐ NEU: Nach dem Löschen (Seite lädt neu) „Rückgängig“ anbieten
+function geloeschteMerken(ids) {
+    try { sessionStorage.setItem('gebaeude_geloescht', JSON.stringify(ids)); } catch (e) {}
+}
+(function() {
+    var ids = null;
+    try {
+        ids = JSON.parse(sessionStorage.getItem('gebaeude_geloescht'));
+        sessionStorage.removeItem('gebaeude_geloescht');
+    } catch (e) {}
+    if (!Array.isArray(ids) || ids.length === 0) return;
+
+    var box = document.getElementById('geloeschtBox');
+    var knopf = document.getElementById('geloeschtRueckgaengig');
+    document.getElementById('geloeschtText').textContent = ids.length === 1 ? '1 Gebäude gelöscht.' : ids.length + ' Gebäude gelöscht.';
+    box.classList.remove('d-none');
+
+    knopf.addEventListener('click', function() {
+        knopf.disabled = true;
+        fetch('{{ route('gebaeude.papierkorb.wiederherstellen') }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF_TOKEN, 'Accept': 'application/json' },
+            body: JSON.stringify({ ids: ids }),
+            credentials: 'same-origin'
+        }).then(function(response) {
+            if (!response.ok) throw new Error('Status ' + response.status);
+            window.location.reload();
+        }).catch(function(err) {
+            knopf.disabled = false;
+            alert('Wiederherstellen fehlgeschlagen: ' + err.message);
+        });
+    });
+})();
 </script>
 @endpush

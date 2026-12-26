@@ -737,7 +737,7 @@
                                             this.status = '';
                                             try {
                                                 const base64 = await this.resizeImage(file, 2000, 0.85);
-                                                const res = await fetch('/messungen/extract-from-photo', {
+                                                const res = await fetch('{{ url('/messungen/extract-from-photo') }}', {
                                                     method: 'POST',
                                                     headers: {
                                                         'Content-Type': 'application/json',

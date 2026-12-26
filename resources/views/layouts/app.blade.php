@@ -317,7 +317,7 @@ PFAD:  resources/views/layouts/app.blade.php
                         </a>
                         <ul class="dropdown-menu">
                             <li>
-                                <a class="dropdown-item {{ request()->is('gebaeude*') && !request()->is('*aenderungsvorschlaege*') ? 'active' : '' }}" href="{{ url('/gebaeude') }}">
+                                <a class="dropdown-item {{ request()->is('gebaeude*') && !request()->is('*aenderungsvorschlaege*') && !request()->is('gebaeude-papierkorb*') ? 'active' : '' }}" href="{{ url('/gebaeude') }}">
                                     <i class="bi bi-building"></i> Gebäude
                                 </a>
                             </li>
@@ -351,6 +351,16 @@ PFAD:  resources/views/layouts/app.blade.php
                             <li>
                                 <a class="dropdown-item {{ request()->is('tour*') ? 'active' : '' }}" href="{{ url('/tour') }}">
                                     <i class="bi bi-signpost-split"></i> Touren
+                                </a>
+                            </li>
+
+                            {{-- ⭐ NEU: Papierkorb --}}
+                            <li>
+                                <hr class="dropdown-divider">
+                            </li>
+                            <li>
+                                <a class="dropdown-item {{ request()->is('gebaeude-papierkorb*') ? 'active' : '' }}" href="{{ route('gebaeude.papierkorb') }}">
+                                    <i class="bi bi-trash"></i> Gelöschte Gebäude
                                 </a>
                             </li>
                         </ul>
