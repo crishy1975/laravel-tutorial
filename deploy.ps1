@@ -80,7 +80,7 @@ $Accounts = @{
         PHP           = "php"
         COMPOSER      = "composer"
         COMPOSER_PHAR = $false
-        WEBSITE_URL   = "https://christianresch.esy.es/martin"
+        WEBSITE_URL   = "https://dimgrey-mole-730711.hostingersite.com/martin"
         Color         = "Yellow"
     }
     3 = @{
@@ -93,7 +93,7 @@ $Accounts = @{
         PHP           = "php"
         COMPOSER      = "composer"
         COMPOSER_PHAR = $false
-        WEBSITE_URL   = "https://christianresch.esy.es/sandbox"
+        WEBSITE_URL   = "https://dimgrey-mole-730711.hostingersite.com/sandbox"
         Color         = "Cyan"
     }
 }
@@ -124,6 +124,9 @@ $SyncFolders = @(
 )
 
 $SyncFiles = @("composer.json", "composer.lock")
+
+# Falsch geschriebene Dateien, die am Server vor dem Hochladen weg muessen
+$VorherLoeschen = @("app/Http/Controllers/Rechnungcontroller.php")
 
 # ==============================================================================
 #  ANZEIGE
@@ -156,10 +159,10 @@ function Show-AccountMenu {
     Write-Host ""
     Write-Host "  === PRODUKTION ===" -ForegroundColor White
     Write-Host "    [1] Resch GmbH    (uschiweb.it - IONOS)" -ForegroundColor Green
-    Write-Host "    [2] Resch KG      (christianresch.esy.es/martin)" -ForegroundColor Yellow
+    Write-Host "    [2] Resch KG      (hostingersite.com/martin)" -ForegroundColor Yellow
     Write-Host ""
     Write-Host "  === TEST ===" -ForegroundColor White
-    Write-Host "    [3] Sandbox       (christianresch.esy.es/sandbox)" -ForegroundColor Cyan
+    Write-Host "    [3] Sandbox       (hostingersite.com/sandbox)" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  === MEHRFACH ===" -ForegroundColor White
     Write-Host "    [4] ALLE Konten (1+2+3)" -ForegroundColor Magenta
@@ -244,6 +247,15 @@ function Test-LocalFiles {
             if ($ordner -eq "app" -and $namespace -ne "") {
                 $teile = $rel.Split("/")
                 $soll = (@("App") + @($teile | Select-Object -Skip 1 | Select-Object -SkipLast 1)) -join "\"
+                # Am Server zaehlt Gross- und Kleinschreibung: Dateiname und Klasse muessen genau gleich sein
+                $klassen = @([regex]::Matches($inhalt, '(?m)^\s*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)') | ForEach-Object { $_.Groups[1].Value })
+                if ($klassen.Count -gt 0 -and $klassen -cnotcontains $datei.BaseName) {
+                    if ($klassen -contains $datei.BaseName) {
+                        $fehler += "$rel - Gross-/Kleinschreibung: die Klasse heisst $($klassen -join ', '), die Datei muss genau so heissen"
+                    } else {
+                        $warnungen += "$rel - enthaelt die Klasse $($klassen -join ', '), nicht $($datei.BaseName)"
+                    }
+                }
                 if ($namespace -cne $soll) {
                     $warnungen += "$rel - Namespace ist $namespace, nach dem Ordner waere es $soll"
                 }
@@ -354,6 +366,24 @@ function New-ShellCall([hashtable]$Cfg, [string]$Body) {
     return "call ( P=$($Cfg.PHP); cd $($Cfg.SHELL_PATH) || exit 1; $Body ) 2>&1"
 }
 
+# Fuehrt Server-Befehle aus und holt danach die Ergebnis-Datei.
+# Liefert "OK", "OK+Fehler1+Fehler2" oder "" (Verbindung abgebrochen, Ergebnis unbekannt)
+function Invoke-MitErgebnis([hashtable]$Cfg, [string]$Body, [string]$Name, [int]$Timeout) {
+    $ordner = Join-Path $env:TEMP ("deploy_ergebnis_" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $ordner | Out-Null
+    try {
+        $r = Invoke-WinScp $Cfg @(
+            (New-ShellCall $Cfg ("rm -f storage/framework/deploy-ergebnis.txt; " + $Body))
+            "get -transfer=binary `"$($Cfg.REMOTE_PATH)/storage/framework/deploy-ergebnis.txt`" `"$ordner\`""
+        ) $Name $Timeout
+        $datei = Join-Path $ordner "deploy-ergebnis.txt"
+        if ($r.Ok -and (Test-Path $datei)) { return ([string](Get-Content $datei -Raw)).Trim() }
+        return ""
+    } finally {
+        Remove-Item $ordner -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # ==============================================================================
 #  SCHRITT 1: VERBINDUNG PRUEFEN (veraendert am Server nichts)
 # ==============================================================================
@@ -403,6 +433,8 @@ function Send-Project([hashtable]$Cfg) {
 
     # Wartungsmodus (falls das Projekt schon lauffaehig ist)
     $befehle += (New-ShellCall $Cfg 'test -f vendor/autoload.php && $P artisan down') + " || true"
+
+    foreach ($alt in $VorherLoeschen) { $befehle += (New-ShellCall $Cfg "rm -f $alt") + " || true" }
 
     foreach ($folder in $SyncFolders) {
         $lokal = Join-Path $LocalPath $folder.Local
@@ -461,8 +493,9 @@ $ServerBefehle = @(
     'chmod -R 775 storage bootstrap/cache || true'
     "echo '=== Wartungsmodus aus ==='"
     '$P artisan up || F=$F+Wartungsmodus'
-    'test -z $F || { echo ''=== FEHLER BEI:'' $F ''===''; exit 1; }'
-    "echo '=== FERTIG ==='"
+    # WinSCP meldet einen gescheiterten Befehl nicht zuverlaessig, darum steht das Ergebnis in einer Datei
+    'echo OK$F > storage/framework/deploy-ergebnis.txt'
+    'echo "=== Ergebnis: OK$F ==="'
 ) -join "; "
 
 function Invoke-ServerCommands([hashtable]$Cfg) {
@@ -474,17 +507,17 @@ function Invoke-ServerCommands([hashtable]$Cfg) {
         $body = 'test -f ~/composer.phar || curl -sS https://getcomposer.org/installer | $P -- --install-dir=$HOME; ' + $body
     }
 
-    $r = Invoke-WinScp $Cfg @(New-ShellCall $Cfg $body) "server" 600
-    if ($r.Ok) {
+    $ergebnis = Invoke-MitErgebnis $Cfg $body "server" 600
+    if ($ergebnis -eq "OK") {
         Show-Success "Server-Befehle ohne Fehler"
         return ""
     }
 
     $was = "Verbindung unterbrochen"
-    if ($r.Log -match 'FEHLER BEI: \+([A-Za-z+\-]+)') { $was = $Matches[1].Replace("+", ", ") }
+    if ($ergebnis -like "OK+*") { $was = $ergebnis.Substring(3).Replace("+", ", ") }
     Show-Err "Fehler bei: $was"
     Restore-Server $Cfg
-    return "Fehler bei: $was. Log: $($r.LogPfad)"
+    return "Fehler bei: $was (Einzelheiten weiter oben unter Schritt 3)"
 }
 
 # Sicherheit: Server hochfahren und Routen neu erstellen, egal was vorher passiert ist
@@ -492,8 +525,8 @@ function Restore-Server([hashtable]$Cfg) {
     Write-Host ""
     Show-Info "Stelle sicher, dass der Server online ist..."
     for ($i = 1; $i -le $Versuche; $i++) {
-        $r = Invoke-WinScp $Cfg @(New-ShellCall $Cfg '$P artisan route:clear; $P artisan route:cache; $P artisan up') "hochfahren" 60
-        if ($r.Ok) {
+        $r = Invoke-MitErgebnis $Cfg '$P artisan route:clear; $P artisan route:cache; $P artisan up && echo OK > storage/framework/deploy-ergebnis.txt' "hochfahren" 60
+        if ($r -eq "OK") {
             Show-Success "Wartungsmodus ist aus"
             return
         }

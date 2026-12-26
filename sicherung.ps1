@@ -129,7 +129,6 @@ function Invoke-Mehrmals([hashtable]$K, [string[]]$Befehle, [string]$Name, [int]
     for ($i = 1; $i -le $Versuche; $i++) {
         $r = Invoke-WinScp $K $Befehle $Name $Timeout -Leise:$Leise
         if ($r.Ok) { return "" }
-        if ($r.Log -match '(?m)^.{0,40}FEHLER: ([^\r\n]+)') { return $Matches[1] }
         if ($r.Log -match '(?i)host key.{0,40}(does not match|not verified|wasn.t verified)|POTENTIAL SECURITY BREACH') {
             return "Der Schluessel des Servers hat sich geaendert. Bitte beim Anbieter nachfragen."
         }
@@ -140,6 +139,25 @@ function Invoke-Mehrmals([hashtable]$K, [string[]]$Befehle, [string]$Name, [int]
         }
     }
     return "Der Server antwortet nicht. Log: $($r.LogPfad)"
+}
+
+# Startet server.sh und holt danach ende.txt. WinSCP meldet einen gescheiterten Befehl nicht
+# zuverlaessig, darum zaehlt nur diese Datei. Liefert "" oder den Grund.
+function Invoke-ServerSkript([hashtable]$K, [string]$Id, [string]$Argumente, [string]$Name) {
+    $ordner = Join-Path $env:TEMP ("sicherung_ergebnis_" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $ordner | Out-Null
+    try {
+        $grund = Invoke-Mehrmals $K @(
+            "call ( bash $($K.ShellTemp)/$Id/server.sh start $($K.ShellApp) $($K.PHP) $Argumente ) 2>&1"
+            "get -transfer=binary `"$($K.SftpTemp)/$Id/ende.txt`" `"$ordner\`""
+        ) $Name 120
+        if ($grund -ne "") { return $grund }
+        $text = ([string](Get-Content (Join-Path $ordner "ende.txt") -Raw)).Trim()
+        if ($text -like "OK*") { return "" }
+        return ($text -replace '^FEHLER: ', '')
+    } finally {
+        Remove-Item $ordner -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Write-ServerDatei([string]$Pfad, [string]$Inhalt) {
@@ -196,7 +214,7 @@ function Backup-Konto([hashtable]$K, [string]$Zusatz = "") {
     if ($grund -ne "") { return @{ Ok = $false; Hinweis = $grund } }
     Show-Success "Verbindung steht"
 
-    $grund = Invoke-Mehrmals $K @("call ( bash $($K.ShellTemp)/$id/server.sh start $($K.ShellApp) $($K.PHP) 0 sichern ) 2>&1") "sichern" 120
+    $grund = Invoke-ServerSkript $K $id "0 sichern" "sichern"
     if ($grund -ne "") {
         Remove-ServerOrdner $K $id
         return @{ Ok = $false; Hinweis = $grund }
@@ -287,7 +305,7 @@ function Restore-Konto([hashtable]$Quelle, [hashtable]$Ziel, $Sicherung) {
     }
     if ($grund -ne "") { return @{ Ok = $false; Hinweis = @($grund, "Es wurde nichts veraendert.") } }
 
-    $grund = Invoke-Mehrmals $Ziel @("call ( bash $($Ziel.ShellTemp)/$id/server.sh start $($Ziel.ShellApp) $($Ziel.PHP) $kreuz zurueck ) 2>&1") "zurueck" 120
+    $grund = Invoke-ServerSkript $Ziel $id "$kreuz zurueck" "zurueck"
     if ($grund -match "Es wurde nichts veraendert|Der alte Stand ist wieder da") {
         Remove-ServerOrdner $Ziel $id
         return @{ Ok = $false; Hinweis = @($grund) }
@@ -340,7 +358,7 @@ function Clear-Sandbox {
     $id = "leeren_sandbox_$(Get-Date -Format 'yyyy-MM-dd_HHmmss')"
     $grund = Initialize-Server $K $id
     if ($grund -ne "") { return @{ Ok = $false; Hinweis = @($grund, "Es wurde nichts veraendert.") } }
-    $grund = Invoke-Mehrmals $K @("call ( bash $($K.ShellTemp)/$id/server.sh start $($K.ShellApp) $($K.PHP) $($SandboxBehalten -join ',') raeumen ) 2>&1") "leeren" 120
+    $grund = Invoke-ServerSkript $K $id "$($SandboxBehalten -join ',') raeumen" "leeren"
     Remove-ServerOrdner $K $id
     if ($grund -ne "") { return @{ Ok = $false; Hinweis = @($grund) + $h } }
     $web = Test-Website $K
@@ -466,7 +484,7 @@ if [ "$WAS" = start ]; then
         [ $fertig = 1 ] && break
         [ $((still % 8)) = 7 ] && echo "    ... laeuft noch"
         if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
-            sleep 1; [ -f ende.txt ] || { echo "FEHLER: Der Server hat den Vorgang beendet"; exit 1; }
+            sleep 1; [ -f ende.txt ] || fehler "Der Server hat den Vorgang vorzeitig beendet"
         fi
         t=$((t+1)); [ $t -gt 1800 ] && { echo "FEHLER: dauert laenger als eine Stunde"; exit 1; }
         sleep 2
