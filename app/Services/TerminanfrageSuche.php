@@ -153,7 +153,7 @@ class TerminanfrageSuche
         return [$text, '', ''];
     }
 
-    private static function teileHausnummer(string $text): array
+    public static function teileHausnummer(string $text): array
     {
         if (preg_match('/^\s*(\d+)\s*[\/-]?\s*(\w*)/u', $text, $m)) {
             return [ltrim($m[1], '0'), mb_strtoupper($m[2])];
@@ -188,7 +188,7 @@ class TerminanfrageSuche
     }
 
     /** Letztes Wort des normalisierten Namens: "Via Luigi Galvani" und "Galvanistr." => GALVANI */
-    private function strassenSchluessel(string $strasse): string
+    public function strassenSchluessel(string $strasse): string
     {
         $name = $this->normalizer->normalize($strasse);
         $worte = explode(' ', $name);
@@ -198,7 +198,7 @@ class TerminanfrageSuche
     }
 
     /** Einheitlicher Ortsname oder null, wenn der Ort nicht in der Liste steht */
-    private static function ort(string $ort): ?string
+    public static function ort(string $ort): ?string
     {
         $ort = mb_strtolower($ort);
         foreach (self::ORTE as $de => $it) {
@@ -209,7 +209,7 @@ class TerminanfrageSuche
         return null;
     }
 
-    private static function namensTeile(string $name): array
+    public static function namensTeile(string $name): array
     {
         $name = strtr(mb_strtolower($name), [
             'ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss',

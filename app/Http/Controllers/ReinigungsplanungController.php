@@ -23,6 +23,7 @@ use App\Models\Gebaeude;
 use App\Models\Textvorschlag;
 use App\Models\Tour;
 use App\Models\User;
+use App\Services\AnlagenZuordnung;
 use App\Services\FaelligkeitsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -32,10 +33,11 @@ class ReinigungsplanungController extends Controller
 {
     protected const SESSION_KEY = 'reinigungsplanung_filter';
 
-    protected const FILTER_KEYS = ['codex', 'gebaeude', 'monat', 'tour', 'status', 'datum', 'person', 'rechnung'];
+    protected const FILTER_KEYS = ['codex', 'gebaeude', 'monat', 'tour', 'status', 'datum', 'person', 'rechnung', 'messung'];
 
     public function __construct(
-        protected FaelligkeitsService $faelligkeitsService
+        protected FaelligkeitsService $faelligkeitsService,
+        protected AnlagenZuordnung $anlagenZuordnung,
     ) {}
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -73,6 +75,7 @@ class ReinigungsplanungController extends Controller
         $filterDatum    = $filters['datum'] ?? '';
         $filterPerson   = $filters['person'] ?? '';
         $filterRechnung = $filters['rechnung'] ?? '';   // ⭐ NEU
+        $filterMessung  = $filters['messung'] ?? '';    // ⭐ NEU: Messung heuer
 
         // ── Statistik (gleiche Filter, aber OHNE Status) ──────────────────
         $statsBase = $this->buildQuery(array_merge($filters, ['status' => '']));
@@ -121,6 +124,7 @@ class ReinigungsplanungController extends Controller
             'filterDatum',
             'filterPerson',
             'filterRechnung',
+            'filterMessung',
             'nachrichtVorschlaege',
             'meldungenOffen'
         ));
@@ -491,7 +495,7 @@ class ReinigungsplanungController extends Controller
             // BOM für Excel UTF-8
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
-            fputcsv($file, ['Codex', 'Gebäude', 'Adresse', 'Intern', 'Tour(en)', 'Letzte Reinigung', 'Nächste Fälligkeit', 'Status', 'Angekündigt für'], ';');
+            fputcsv($file, ['Codex', 'Gebäude', 'Adresse', 'Intern', 'Tour(en)', 'Letzte Reinigung', 'Nächste Fälligkeit', 'Status', 'Angekündigt für', 'Messung ' . now()->year], ';');
 
             foreach ($gebaeude as $g) {
                 $letzteReinigung     = $g->letzter_termin ? Carbon::parse($g->letzter_termin) : null;
@@ -517,6 +521,7 @@ class ReinigungsplanungController extends Controller
                     $naechsteFaelligkeit ? $naechsteFaelligkeit->format('d.m.Y') : '-',
                     $status,
                     ($istAngekuendigt && $g->angekuendigt_fuer) ? Carbon::parse($g->angekuendigt_fuer)->format('d.m.Y') : '',
+                    $this->messungText($g),
                 ], ';');
             }
 
@@ -594,6 +599,11 @@ class ReinigungsplanungController extends Controller
             $teile[] = 'Aus Rechnungs-Suche ausgeblendet';
         }
 
+        $messung = ['gemacht' => 'gemacht', 'fehlt' => 'fehlt noch', 'negativ' => 'negativ', 'ohne' => 'keine Anlage verknüpft'];
+        if (isset($messung[$f['messung'] ?? ''])) {
+            $teile[] = 'Messung ' . now()->year . ': ' . $messung[$f['messung']];
+        }
+
         return $teile;
     }
 
@@ -637,12 +647,26 @@ class ReinigungsplanungController extends Controller
         $g->ist_angekuendigt       = !$g->ist_erledigt && !$g->ist_gemeldet && !$g->ist_nicht_erreicht
                                      && $g->angekuendigt_am !== null;
         $g->naechste_faelligkeit   = $g->datum_faelligkeit ? Carbon::parse($g->datum_faelligkeit) : null;
+        $g->messung = $this->anlagenZuordnung->statusJeGebaeude()[$g->id] ?? null;   // ⭐ NEU
         // ⭐ Aktive Reinigungsmonate als Liste, z.B. [3, 10]
         $g->monate_aktiv = array_values(array_filter(
             range(1, 12),
             fn ($m) => (bool) $g->{'m' . str_pad((string) $m, 2, '0', STR_PAD_LEFT)}
         ));
         return $g;
+    }
+
+    /** Messung heuer als Text für den CSV-Export */
+    protected function messungText(Gebaeude $g): string
+    {
+        $m = $this->anlagenZuordnung->statusJeGebaeude()[$g->id] ?? null;
+
+        return match ($m['zustand'] ?? '') {
+            'gemacht'   => $m['datum'] . now()->year . ($m['negativ'] ? ' (negativ)' : ''),
+            'teilweise' => $m['gemessen'] . ' von ' . $m['gesamt'] . ($m['negativ'] ? ' (negativ)' : ''),
+            'fehlt'     => 'fehlt',
+            default     => '',
+        };
     }
 
     /**
@@ -707,6 +731,11 @@ class ReinigungsplanungController extends Controller
             $this->rechnungFehltAktuell($query);
         } elseif ($rechnung === 'ausgeblendet') {
             $query->where('rechnung_suche_ausblenden', true);
+        }
+
+        // ⭐ NEU: Messung heuer (über die verknüpften Anlagen)
+        if (in_array($f['messung'] ?? '', ['gemacht', 'fehlt', 'negativ', 'ohne'], true)) {
+            $this->anlagenZuordnung->filtereGebaeude($query, $f['messung']);
         }
 
         // Status
