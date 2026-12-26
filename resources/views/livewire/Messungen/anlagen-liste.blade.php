@@ -45,6 +45,10 @@
                     </span>
                 @endif
             </button>
+            <a href="{{ route('messungen.anlagen.gebaeude') }}" class="btn btn-outline-primary" title="Anlagen mit Gebäuden verknüpfen">
+                <i class="bi bi-link-45deg"></i>
+                <span class="d-none d-sm-inline">Gebäude</span>
+            </a>
             <a href="{{ route('messungen.amt-import') }}" class="btn btn-outline-primary">
                 <i class="bi bi-envelope-arrow-down"></i>
                 <span class="d-none d-sm-inline">Amt-Import</span>
@@ -272,6 +276,11 @@
     @endif
 
     {{-- Ergebnis --}}
+    @php
+        // Verknüpfte Gebäude dieser Seite: Kodex => Gebäude
+        $gebaeudeJeKodex = app(\App\Services\AnlagenZuordnung::class)
+            ->gebaeudeJeKodex(collect($anlagen->items())->pluck('Feld_a')->map(fn ($k) => (string) $k)->all());
+    @endphp
     @if($anlagen->isEmpty())
         <div class="card">
             <div class="card-body text-center py-5">
@@ -400,6 +409,10 @@
                                 <td>
                                     <a href="{{ route('messungen.anlagen.edit', $anlage->Feld_a) }}"
                                        class="text-decoration-none text-dark">{{ Str::limit($anlage->Feld_w, 40) ?: '(keine Beschreibung)' }}</a>
+                                    @if($geb = $gebaeudeJeKodex[$kodexStr] ?? null)
+                                        <a href="{{ route('gebaeude.edit', $geb->id) }}" class="badge bg-light text-primary border text-decoration-none"
+                                           title="Gebäude: {{ $geb->gebaeude_name }}, {{ $geb->strasse }} {{ $geb->hausnummer }}"><i class="bi bi-link-45deg"></i> {{ $geb->codex ?: 'Gebäude' }}</a>
+                                    @endif
                                 </td>
                                 <td>{{ $anlage->Feld_i }}</td>
                                 <td>{{ $anlage->Feld_m }} {{ $anlage->Feld_n }}</td>
@@ -538,6 +551,9 @@
                                 <i class="bi bi-geo-alt"></i>
                                 {{ $anlage->Feld_m }} {{ $anlage->Feld_n }}{{ ($anlage->Feld_m && $anlage->Feld_i) ? ',' : '' }}
                                 {{ $anlage->Feld_i }}
+                                @if($geb = $gebaeudeJeKodex[$kodexStr] ?? null)
+                                    <a href="{{ route('gebaeude.edit', $geb->id) }}" class="badge bg-light text-primary border text-decoration-none"><i class="bi bi-link-45deg"></i> {{ $geb->codex ?: 'Gebäude' }}</a>
+                                @endif
                             </div>
 
                             {{-- Amt-Hinweis als Text (Tooltips gehen auf Touch nicht) --}}

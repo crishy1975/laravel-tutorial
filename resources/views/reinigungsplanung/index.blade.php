@@ -289,7 +289,7 @@
                 <h6 class="mb-0">
                     <i class="bi bi-funnel"></i> Filter
                     @php
-                        $activeFilters = collect([$filterCodex, $filterGebaeude, $filterMonat, $filterTour, $filterStatus, $filterDatum, $filterPerson, $filterRechnung])->filter()->count();
+                        $activeFilters = collect([$filterCodex, $filterGebaeude, $filterMonat, $filterTour, $filterStatus, $filterDatum, $filterPerson, $filterRechnung, $filterMessung])->filter()->count();
                     @endphp
                     @if($activeFilters > 0)
                         <span class="badge bg-primary ms-1">{{ $activeFilters }}</span>
@@ -369,6 +369,17 @@
                                 <option value="ausgeblendet" @selected($filterRechnung == 'ausgeblendet')>
                                     Aus Suche ausgeblendet
                                 </option>
+                            </select>
+                        </div>
+                        {{-- ⭐ NEU: Messung heuer (verknüpfte Anlagen) --}}
+                        <div class="col-6 col-md-auto">
+                            <label for="messung" class="form-label small mb-1">Messung {{ $rjahr }}</label>
+                            <select name="messung" id="messung" class="form-select form-select-sm" onchange="this.form.submit()">
+                                <option value="" @selected($filterMessung == '')>Alle</option>
+                                <option value="gemacht" @selected($filterMessung == 'gemacht')>Gemacht</option>
+                                <option value="fehlt" @selected($filterMessung == 'fehlt')>Fehlt noch</option>
+                                <option value="negativ" @selected($filterMessung == 'negativ')>Negativ</option>
+                                <option value="ohne" @selected($filterMessung == 'ohne')>Keine Anlage verknüpft</option>
                             </select>
                         </div>
                         <div class="col-6 col-md-auto d-flex align-items-end gap-1">
@@ -552,6 +563,7 @@
                             <th>Bemerkung</th>
                             <th style="width: 100px;">Letzte</th>
                             <th style="width: 100px;">Nächste</th>
+                            <th style="width: 90px;" class="text-center">Messung</th>
                             <th style="width: 90px;" class="text-center">Status</th>
                             <th style="width: 70px;"></th>
                         </tr>
@@ -638,6 +650,7 @@
                                 <td class="small text-muted">{{ Str::limit($g->bemerkung, 40) }}</td>
                                 <td>{{ $g->letzte_reinigung_datum?->format('d.m.Y') ?? '-' }}</td>
                                 <td>{{ $g->naechste_faelligkeit?->format('d.m.Y') ?? '-' }}</td>
+                                <td class="text-center">@include('reinigungsplanung.partials._messung', ['g' => $g])</td>
                                 <td class="text-center">
                                     @if($g->ist_erledigt)
                                         <span class="badge bg-success"><i class="bi bi-check-lg"></i></span>
@@ -783,6 +796,9 @@
                                 <div class="adr-strasse small">{{ trim($g->strasse . ' ' . $g->hausnummer) }}</div>
                                 @if($g->wohnort || $g->plz)
                                     <div class="adr-ort">{{ trim($g->plz . ' ' . $g->wohnort) }}</div>
+                                @endif
+                                @if($g->messung)
+                                    <div class="small">Messung @include('reinigungsplanung.partials._messung', ['g' => $g])</div>
                                 @endif
                                 @if($g->handy || $g->telefon)
                                     <a href="tel:{{ $handyClean ?: $telefonClean }}" class="kontakt-nr">

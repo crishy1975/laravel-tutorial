@@ -194,6 +194,24 @@
 
             {{-- Rechte Spalte: Messungen dieser Anlage --}}
             <div class="col-lg-4">
+                {{-- Verknüpftes Gebäude --}}
+                @php $geb = app(\App\Services\AnlagenZuordnung::class)->gebaeudeJeKodex([(string) $Feld_a])[$Feld_a] ?? null; @endphp
+                <div class="card shadow-sm mb-3">
+                    <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center">
+                        <h6 class="mb-0"><i class="bi bi-building"></i> Gebäude</h6>
+                        <a href="{{ route('messungen.anlagen.gebaeude', ['ansicht' => 'alle', 'inaktive' => 1, 'suche' => $Feld_a]) }}"
+                           class="btn btn-outline-primary btn-sm">{{ $geb ? 'Ändern' : 'Verknüpfen' }}</a>
+                    </div>
+                    <div class="card-body py-2 small">
+                        @if($geb)
+                            <a href="{{ route('gebaeude.edit', $geb->id) }}" class="fw-semibold">{{ $geb->codex ?: '-' }} · {{ $geb->gebaeude_name ?: '(kein Name)' }}</a>
+                            <div class="text-muted">{{ trim($geb->strasse . ' ' . $geb->hausnummer) }}, {{ trim($geb->plz . ' ' . $geb->wohnort) }}</div>
+                        @else
+                            <span class="text-muted">Noch mit keinem Gebäude verknüpft.</span>
+                        @endif
+                    </div>
+                </div>
+
                 <div class="card shadow-sm">
                     <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center">
                         <h6 class="mb-0"><i class="bi bi-speedometer2"></i> Messungen</h6>
