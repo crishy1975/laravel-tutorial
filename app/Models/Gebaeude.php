@@ -646,8 +646,10 @@ class Gebaeude extends Model
         $gestern = now()->subDay();
 
         GebaeudeAufschlag::where('gebaeude_id', $this->id)
-            ->whereNull('gueltig_bis')
-            ->orWhere('gueltig_bis', '>', $gestern)
+            ->where(function ($q) use ($gestern) {
+                $q->whereNull('gueltig_bis')
+                    ->orWhere('gueltig_bis', '>', $gestern);
+            })
             ->update(['gueltig_bis' => $gestern]);
 
         // Neuen Aufschlag erstellen
@@ -668,8 +670,10 @@ class Gebaeude extends Model
     public function entferneIndividuellenAufschlag(): void
     {
         GebaeudeAufschlag::where('gebaeude_id', $this->id)
-            ->whereNull('gueltig_bis')
-            ->orWhere('gueltig_bis', '>=', now())
+            ->where(function ($q) {
+                $q->whereNull('gueltig_bis')
+                    ->orWhere('gueltig_bis', '>=', now());
+            })
             ->update(['gueltig_bis' => now()->subDay()]);
     }
 
