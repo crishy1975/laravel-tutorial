@@ -8,7 +8,7 @@
     <div class="d-flex justify-content-between align-items-center mb-3">
         <div>
             <h1 class="h4 h3-md mb-0"><i class="bi bi-link-45deg text-primary"></i> Anlagen und Gebäude</h1>
-            <p class="text-muted mb-0 small">Verknüpfte Anlagen zeigen in der Reinigungsplanung, wo schon gemessen wurde.</p>
+            <p class="text-muted mb-0 small">Nur aktive Anlagen. Verknüpfte zeigen in der Reinigungsplanung, wo schon gemessen wurde.</p>
         </div>
         <a href="{{ route('messungen.anlagen.index') }}" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left"></i> <span class="d-none d-sm-inline">Anlagen</span>
@@ -34,10 +34,6 @@
         </div>
         <input type="search" wire:model.live.debounce.400ms="suche" class="form-control form-control-sm" style="max-width: 260px"
                placeholder="Kodex, Name, Straße, Codex..." aria-label="Suche">
-        <div class="form-check mb-0">
-            <input type="checkbox" class="form-check-input" id="inaktive" wire:model.live="inaktive">
-            <label class="form-check-label small" for="inaktive">auch stillgelegte</label>
-        </div>
         <span wire:loading class="spinner-border spinner-border-sm text-primary"></span>
 
         @if($ansicht === 'offen' && $eindeutig > 0)
@@ -62,7 +58,6 @@
                         <div class="col-12 col-lg-5">
                             <a href="{{ route('messungen.anlagen.edit', $kodex) }}" class="fw-bold font-monospace text-decoration-none">{{ $kodex }}</a>
                             <span class="fw-semibold">{{ $a->Feld_w ?: '(ohne Name)' }}</span>
-                            @if((string) $a->Feld_x !== '1')<span class="badge bg-secondary">nicht aktiv</span>@endif
                             <div class="small text-muted">
                                 <i class="bi bi-geo-alt"></i> {{ trim(($a->Feld_m ?: $a->Feld_l) . ' ' . $a->Feld_n) }}, {{ $a->Feld_i ?: $a->Feld_h }}
                                 @if($a->Feld_o && $a->Feld_o !== $a->Feld_w) · {{ $a->Feld_o }} @endif

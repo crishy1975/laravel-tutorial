@@ -199,13 +199,17 @@
                 <div class="card shadow-sm mb-3">
                     <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center">
                         <h6 class="mb-0"><i class="bi bi-building"></i> Gebäude</h6>
-                        <a href="{{ route('messungen.anlagen.gebaeude', ['ansicht' => 'alle', 'inaktive' => 1, 'suche' => $Feld_a]) }}"
-                           class="btn btn-outline-primary btn-sm">{{ $geb ? 'Ändern' : 'Verknüpfen' }}</a>
+                        @if((string) $anlage->Feld_x === '1')
+                            <a href="{{ route('messungen.anlagen.gebaeude', ['ansicht' => 'alle', 'suche' => $Feld_a]) }}"
+                               class="btn btn-outline-primary btn-sm">{{ $geb ? 'Ändern' : 'Verknüpfen' }}</a>
+                        @endif
                     </div>
                     <div class="card-body py-2 small">
                         @if($geb)
                             <a href="{{ route('gebaeude.edit', $geb->id) }}" class="fw-semibold">{{ $geb->codex ?: '-' }} · {{ $geb->gebaeude_name ?: '(kein Name)' }}</a>
                             <div class="text-muted">{{ trim($geb->strasse . ' ' . $geb->hausnummer) }}, {{ trim($geb->plz . ' ' . $geb->wohnort) }}</div>
+                        @elseif((string) $anlage->Feld_x !== '1')
+                            <span class="text-muted">Anlage nicht aktiv, sie wird mit keinem Gebäude verknüpft.</span>
                         @else
                             <span class="text-muted">Noch mit keinem Gebäude verknüpft.</span>
                         @endif
