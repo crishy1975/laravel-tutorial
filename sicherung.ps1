@@ -7,8 +7,9 @@
                       Am Server wird dabei nichts veraendert.
     Wiederherstellen: spielt eine Sicherung zurueck. Vorher wird der jetzige Stand automatisch gesichert.
     Testkopie:        spielt eine Sicherung von GmbH oder KG in die Sandbox ein.
+    Sandbox leeren:   loescht dort Kunden, Rechnungen, Dokumente usw. Benutzer und Vorlagen bleiben.
 .PARAMETER OhneVorsicherung
-    Nur im Notfall: Wiederherstellen, obwohl sich der jetzige Stand nicht mehr sichern laesst
+    Nur im Notfall: Wiederherstellen oder Leeren, obwohl sich der jetzige Stand nicht mehr sichern laesst
 .EXAMPLE
     .\sicherung.ps1
 #>
@@ -23,6 +24,12 @@ $Ablage = Join-Path (Split-Path $PSScriptRoot -Parent) "uschiweb-sicherungen"
 $Versuche = 3
 $Pause    = 15
 $Dateien  = @("info.txt", "zeilen.txt", "datenbank.sql.gz", "app.tar.gz", "pruefsummen.txt")
+
+# Diese Tabellen bleiben beim Leeren der Sandbox erhalten (falls es sie gibt), alle anderen werden geleert
+$SandboxBehalten = @(
+    "migrations", "users", "textvorschlaege", "strassen_mappings", "gemeinden",
+    "fattura_profile", "fattura_profiles", "preis_aufschlaege"
+)
 
 # SFTP_* = Pfad fuer Uebertragung, SHELL_* = Pfad fuer Befehle (bei IONOS verschieden)
 # *_TEMP = Arbeitsordner am Server, ausserhalb der Website
@@ -126,7 +133,7 @@ function Invoke-Mehrmals([hashtable]$K, [string[]]$Befehle, [string]$Name, [int]
         if ($r.Log -match '(?i)host key.{0,40}(does not match|not verified|wasn.t verified)|POTENTIAL SECURITY BREACH') {
             return "Der Schluessel des Servers hat sich geaendert. Bitte beim Anbieter nachfragen."
         }
-        if ($r.Log -match '(?i)access denied') { return "Der Server lehnt die Anmeldung ab. Passwort in deploy-passwords.env pruefen." }
+        if ($r.Log -match '(?i)access denied|zugriff verweigert') { return "Der Server lehnt die Anmeldung ab. Passwort in deploy-passwords.env pruefen." }
         if ($i -lt $Versuche) {
             Show-Warning "Verbindung unterbrochen, naechster Versuch in $Pause Sekunden..."
             Start-Sleep -Seconds $Pause
@@ -302,6 +309,44 @@ function Restore-Konto([hashtable]$Quelle, [hashtable]$Ziel, $Sicherung) {
     return @{ Ok = $true; Hinweis = $h }
 }
 
+# ==============================================================================
+#  SANDBOX LEEREN (nur Konto 3, der Server prueft den Ordner nochmals)
+# ==============================================================================
+
+function Clear-Sandbox {
+    $K = $Konten[3]
+    if (-not $Passwords.ContainsKey($K.User)) { return @{ Ok = $false; Hinweis = @("Kein Passwort fuer $($K.User) in deploy-passwords.env") } }
+
+    Write-Host ""
+    Write-Host "  Ziel: $($K.Name)   $($K.Url)" -ForegroundColor $K.Farbe
+    Write-Host ""
+    Show-Warning "Kunden, Gebaeude, Rechnungen, Firmendaten und Dokumente in der Sandbox werden geloescht."
+    Write-Host "  Benutzer, Textvorschlaege und Vorlagen bleiben. Resch GmbH und Resch KG sind nicht betroffen."
+    Write-Host "  Der jetzige Stand der Sandbox wird vorher automatisch gesichert."
+    Write-Host ""
+    if ((Read-Host "  Zum Bestaetigen den Namen eintippen: sandbox").Trim() -ne "sandbox") {
+        return @{ Ok = $false; Hinweis = @("Nicht bestaetigt. Es wurde nichts veraendert.") }
+    }
+
+    $h = @()
+    if (-not $OhneVorsicherung) {
+        $v = Backup-Konto $K "_vor-leeren"
+        if (-not $v.Ok) { return @{ Ok = $false; Hinweis = @("Die Sandbox liess sich nicht sichern: $($v.Hinweis)", "Es wurde nichts veraendert.", "Ohne Sicherung: sicherung.ps1 -OhneVorsicherung") } }
+        $h += "Stand von vorher am PC: $($v.Id)"
+    }
+
+    Show-Header "SANDBOX LEEREN"
+    $id = "leeren_sandbox_$(Get-Date -Format 'yyyy-MM-dd_HHmmss')"
+    $grund = Initialize-Server $K $id
+    if ($grund -ne "") { return @{ Ok = $false; Hinweis = @($grund, "Es wurde nichts veraendert.") } }
+    $grund = Invoke-Mehrmals $K @("call ( bash $($K.ShellTemp)/$id/server.sh start $($K.ShellApp) $($K.PHP) $($SandboxBehalten -join ',') raeumen ) 2>&1") "leeren" 120
+    Remove-ServerOrdner $K $id
+    if ($grund -ne "") { return @{ Ok = $false; Hinweis = @($grund) + $h } }
+    $web = Test-Website $K
+    if ($web -ne "") { return @{ Ok = $false; Hinweis = @("Die Sandbox ist leer, aber: $web") + $h } }
+    return @{ Ok = $true; Hinweis = $h }
+}
+
 function Test-Website([hashtable]$K) {
     $url = "$($K.Url)/login"
     for ($i = 1; $i -le 3; $i++) {
@@ -361,6 +406,22 @@ try {
     if ($modus === 'routinen') {
         echo $pdo->query('SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE()')->fetchColumn();
     }
+    if ($modus === 'raeumen') {
+        // Tabellen bleiben, nur ihr Inhalt wird geloescht
+        $behalten = explode(',', $argv[3]);
+        $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+        $n = 0;
+        foreach ($liste as [$t, $typ]) {
+            if ($typ !== 'BASE TABLE') { continue; }
+            if (in_array($t, $behalten, true)) {
+                if ($t !== 'migrations') { echo "        bleibt: $t (", $pdo->query('SELECT COUNT(*) FROM ' . $name($t))->fetchColumn(), " Zeilen)\n"; }
+                continue;
+            }
+            $pdo->exec('TRUNCATE TABLE ' . $name($t));
+            $n++;
+        }
+        echo "        $n Tabellen geleert\n";
+    }
     if ($modus === 'leeren') {
         $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
         foreach ($liste as [$t, $typ]) { $pdo->exec(($typ === 'VIEW' ? 'DROP VIEW ' : 'DROP TABLE ') . $name($t)); }
@@ -374,7 +435,7 @@ try {
 $ServerSh = @'
 #!/bin/bash
 # Laeuft am Server. Wird von sicherung.ps1 hochgeladen und danach wieder geloescht.
-#   start  <sichern|zurueck> <app> <php> <kreuz>   im Hintergrund starten und zuschauen
+#   start  <sichern|zurueck|raeumen> ...   im Hintergrund starten und zuschauen
 set -u; set -o pipefail; umask 077
 HIER=$(cd "$(dirname "$0")" && pwd -P); cd "$HIER" || exit 1
 WAS=$1; APP=$2; P=$3; KREUZ=${4:-0}
@@ -461,6 +522,36 @@ if [ "$WAS" = sichern ]; then
     ende OK; exit 0
 fi
 
+if [ "$WAS" = raeumen ]; then
+    # Mehrfach gesichert: nur im Ordner "sandbox" und nur mit eigener Datenbank
+    [ -f "$APP/artisan" ] && [ -f "$APP/.env" ] || fehler "In $APP liegt kein Laravel-Projekt. Es wurde nichts veraendert."
+    APP=$(cd "$APP" && pwd -P)
+    [ "$(basename "$APP")" = sandbox ] || fehler "$APP ist nicht die Sandbox. Es wurde nichts veraendert."
+    DB=$($P server.php kennung "$APP") || fehler "Die .env der Sandbox ist nicht lesbar. Es wurde nichts veraendert."
+    for n in "$(dirname "$APP")"/*/.env; do
+        n=$(dirname "$n"); [ "$n" = "$APP" ] && continue
+        [ "$($P server.php kennung "$n" 2>/dev/null)" = "$DB" ] && fehler "Die Sandbox benutzt dieselbe Datenbank wie $(basename "$n"). Es wurde nichts veraendert."
+    done
+    (cd "$APP" && $P artisan down) >/dev/null 2>&1
+    echo "  [1/3] Datenbank leeren"
+    $P server.php raeumen "$APP" "$KREUZ" || { (cd "$APP" && $P artisan up) >/dev/null 2>&1; fehler "Datenbank liess sich nicht ganz leeren. Bitte nochmals starten."; }
+    echo "  [2/3] Dokumente, Protokolle und Sitzungen loeschen"
+    n=0
+    for d in storage/app storage/import storage/logs storage/framework/sessions storage/framework/views storage/framework/cache; do
+        [ -d "$APP/$d" ] && [ ! -L "$APP/$d" ] || continue
+        n=$((n + $(find "$APP/$d" -type f ! -name .gitignore | wc -l)))
+        find "$APP/$d" -type f ! -name .gitignore -delete || fehler "Dateien in $d lassen sich nicht loeschen"
+    done
+    find "$APP/storage/app" -mindepth 2 -type d -empty -delete
+    echo "        $n Dateien geloescht"
+    echo "  [3/3] Cache neu aufbauen, Wartungsmodus aus"
+    umask 022; hinweis=
+    ( cd "$APP" && $P artisan optimize:clear && $P artisan optimize && $P artisan route:cache ) > cache.txt 2>&1 || { tail -5 cache.txt; hinweis=1; }
+    ( cd "$APP" && $P artisan up ) 2>&1 || hinweis=1
+    [ -z "$hinweis" ] || fehler "Die Sandbox ist leer, aber der Cache liess sich nicht aufbauen"
+    ende OK; exit 0
+fi
+
 # ---------------------------------------------------------------- zurueck
 echo "  [1/5] Hochgeladene Sicherung pruefen"
 sha256sum -c --quiet pruefsummen.txt || fehler "Die Sicherung ist beschaedigt angekommen. Es wurde nichts veraendert."
@@ -544,10 +635,18 @@ Write-Host ""
 Write-Host "    [1] Sichern" -ForegroundColor Green
 Write-Host "    [2] Wiederherstellen" -ForegroundColor Yellow
 Write-Host "    [3] Testkopie: GmbH oder KG in die Sandbox einspielen" -ForegroundColor Cyan
+Write-Host "    [4] Sandbox leeren" -ForegroundColor Magenta
 Write-Host "    [0] Beenden" -ForegroundColor Gray
 Write-Host ""
-$was = Read-Zahl "Was moechtest du tun" 3
+$was = Read-Zahl "Was moechtest du tun" 4
 if ($was -eq 0) { exit 0 }
+
+if ($was -eq 4) {
+    $r = Clear-Sandbox
+    if ($r.Ok) { Show-Banner "SANDBOX GELEERT" (@($Konten[3].Url) + $r.Hinweis) "DarkGreen"; Exit-Script 0 }
+    Show-Banner "SANDBOX NICHT GELEERT" $r.Hinweis "DarkRed"
+    Exit-Script 1
+}
 
 Write-Host ""
 Write-Host "    [1] Resch GmbH" -ForegroundColor Green
@@ -584,7 +683,7 @@ if ($was -eq 1) {
     $alleOk = $r.Ok
     if ($r.Ok) {
         if ($was -eq 3) {
-            $r.Hinweis = @("Achtung: In der Sandbox sind jetzt echte Kundendaten.", "Dort keine Mails, SMS oder Rechnungen verschicken!") + $r.Hinweis
+            $r.Hinweis = @("Achtung: In der Sandbox sind jetzt echte Kundendaten.", "Zuerst im Unternehmensprofil der Sandbox die SMTP-Daten entfernen,", "sonst gehen von dort echte Mails hinaus!") + $r.Hinweis
         }
         Show-Banner "WIEDERHERGESTELLT - $($ziel.Name)" (@($ziel.Url) + $r.Hinweis) "DarkGreen"
     } else {
