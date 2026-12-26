@@ -45,14 +45,14 @@ $Konten = @{
         Host = "212.1.209.26"; User = "u854179217"; Port = 65002; PHP = "php"
         ShellApp  = "/home/u854179217/domains/christianresch.esy.es/public_html/martin"
         SftpTemp  = "/home/u854179217/uschiweb-sicherung"; ShellTemp = "/home/u854179217/uschiweb-sicherung"
-        Url = "https://christianresch.esy.es/martin"; Farbe = "Yellow"
+        Url = "https://dimgrey-mole-730711.hostingersite.com/martin"; Farbe = "Yellow"
     }
     3 = @{
         Name = "Sandbox (Test)"; Kurz = "sandbox"
         Host = "212.1.209.26"; User = "u854179217"; Port = 65002; PHP = "php"
         ShellApp  = "/home/u854179217/domains/christianresch.esy.es/public_html/sandbox"
         SftpTemp  = "/home/u854179217/uschiweb-sicherung"; ShellTemp = "/home/u854179217/uschiweb-sicherung"
-        Url = "https://christianresch.esy.es/sandbox"; Farbe = "Cyan"
+        Url = "https://dimgrey-mole-730711.hostingersite.com/sandbox"; Farbe = "Cyan"
     }
 }
 
@@ -301,7 +301,8 @@ function Restore-Konto([hashtable]$Quelle, [hashtable]$Ziel, $Sicherung) {
     $web = Test-Website $Ziel
     $h = @()
     if ($vorher -ne "") { $h += "Stand von vorher am PC: $vorher" }
-    if ($web -ne "") {
+    if ($web -like "DNS:*") { $h = @($web) + $h }
+    elseif ($web -ne "") {
         $h = @($web, "Die Daten sind eingespielt, der alte Stand liegt noch in $($Ziel.ShellTemp)/$id") + $h
         return @{ Ok = $false; Hinweis = $h }
     }
@@ -343,12 +344,17 @@ function Clear-Sandbox {
     Remove-ServerOrdner $K $id
     if ($grund -ne "") { return @{ Ok = $false; Hinweis = @($grund) + $h } }
     $web = Test-Website $K
-    if ($web -ne "") { return @{ Ok = $false; Hinweis = @("Die Sandbox ist leer, aber: $web") + $h } }
+    if ($web -like "DNS:*") { $h = @($web) + $h }
+    elseif ($web -ne "") { return @{ Ok = $false; Hinweis = @("Die Sandbox ist leer, aber: $web") + $h } }
     return @{ Ok = $true; Hinweis = $h }
 }
 
 function Test-Website([hashtable]$K) {
     $url = "$($K.Url)/login"
+    # Ist die Adresse selbst nicht erreichbar, liegt es am Domain-Anbieter und nicht an der Installation
+    $domain = ([uri]$url).Host
+    try { [void][System.Net.Dns]::GetHostAddresses($domain) }
+    catch { return "DNS: Die Adresse $domain ist im Internet zurzeit nicht zu finden, die Website liess sich nicht pruefen" }
     for ($i = 1; $i -le 3; $i++) {
         $status = 0
         try { $status = [int](Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 20).StatusCode }
@@ -593,9 +599,12 @@ einspielen neu datenbank.sql.gz || { db_zurueck; fehler "Datenbank liess sich ni
 $P server.php zaehlen neu > zeilen_neu.txt || { db_zurueck; fehler "Datenbank nicht lesbar. $ALT"; }
 [ "$(cut -f1 zeilen.txt | sort)" = "$(cut -f1 zeilen_neu.txt | sort)" ] || { db_zurueck; fehler "Es fehlen Tabellen. $ALT"; }
 echo "        $(wc -l < zeilen_neu.txt) Tabellen, $(awk -F'\t' '{s+=$2} END {print s+0}' zeilen_neu.txt) Zeilen"
-diff <(sort zeilen.txt) <(sort zeilen_neu.txt) > unterschied.txt || {
+sort zeilen.txt > z1.txt; sort zeilen_neu.txt > z2.txt
+if diff z1.txt z2.txt > unterschied.txt; then echo "        Alle Tabellen haben gleich viele Zeilen wie in der Sicherung"
+else
     echo "        Hinweis: $(grep -c '^>' unterschied.txt) Tabelle(n) mit anderer Zeilenzahl als bei der Zaehlung,"
-    echo "        normal, wenn waehrend der Sicherung jemand gearbeitet hat: $(grep '^>' unterschied.txt | awk '{print $2}' | tr '\n' ' ')"; }
+    echo "        normal, wenn waehrend der Sicherung jemand gearbeitet hat: $(grep '^>' unterschied.txt | awk '{print $2}' | tr '\n' ' ')"
+fi
 
 echo "  [4/5] App austauschen"
 mv "$APP" alt || { db_zurueck; fehler "App-Ordner laesst sich nicht austauschen. $ALT"; }
