@@ -36,8 +36,15 @@
                placeholder="Kodex, Name, Straße, Codex..." aria-label="Suche">
         <span wire:loading class="spinner-border spinner-border-sm text-primary"></span>
 
+        @if($ansicht === 'offen' && count($zeilen) > 1)
+            <button type="button" class="btn btn-outline-success btn-sm ms-md-auto" wire:loading.attr="disabled"
+                    wire:click="seiteUebernehmen(@js(collect($zeilen->items())->map(fn ($z) => (string) $z['anlage']->Feld_a)->all()))"
+                    wire:confirm="Alle {{ count($zeilen) }} Vorschläge dieser Seite so übernehmen, wie sie ausgewählt sind?">
+                <i class="bi bi-check2"></i> Diese Seite übernehmen ({{ count($zeilen) }})
+            </button>
+        @endif
         @if($ansicht === 'offen' && $eindeutig > 0)
-            <button type="button" class="btn btn-success btn-sm ms-md-auto" wire:click="alleEindeutigen" wire:loading.attr="disabled"
+            <button type="button" class="btn btn-success btn-sm" wire:click="alleEindeutigen" wire:loading.attr="disabled"
                     wire:confirm="{{ $eindeutig }} eindeutige Vorschläge verknüpfen? Einzelne lassen sich danach wieder lösen.">
                 <i class="bi bi-check2-all"></i> Alle {{ $eindeutig }} eindeutigen verknüpfen
             </button>
@@ -59,7 +66,7 @@
                             <a href="{{ route('messungen.anlagen.edit', $kodex) }}" class="fw-bold font-monospace text-decoration-none">{{ $kodex }}</a>
                             <span class="fw-semibold">{{ $a->Feld_w ?: '(ohne Name)' }}</span>
                             <div class="small text-muted">
-                                <i class="bi bi-geo-alt"></i> {{ trim(($a->Feld_m ?: $a->Feld_l) . ' ' . $a->Feld_n) }}, {{ $a->Feld_i ?: $a->Feld_h }}
+                                <i class="bi bi-geo-alt"></i> {{ trim(($a->Feld_m ?: $a->Feld_l) . ' ' . $a->Feld_n . ', ' . ($a->Feld_i ?: $a->Feld_h), ' ,') }}
                                 @if($a->Feld_o && $a->Feld_o !== $a->Feld_w) · {{ $a->Feld_o }} @endif
                                 @if($a->Feld_y) · {{ $a->Feld_y }} @endif
                             </div>
@@ -88,7 +95,7 @@
                                             <i class="bi bi-link-45deg"></i> Verknüpfen
                                         </button>
                                     @else
-                                        <span class="small text-muted flex-grow-1">Kein Gebäude mit dieser Adresse gefunden</span>
+                                        <span class="small text-muted flex-grow-1">Kein passendes Gebäude gefunden</span>
                                     @endif
                                     <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" wire:click="sucheOeffnen('{{ $kodex }}')">
                                         <i class="bi bi-search"></i> Suchen

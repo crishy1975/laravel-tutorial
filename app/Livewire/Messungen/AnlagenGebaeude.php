@@ -3,6 +3,7 @@
 
 namespace App\Livewire\Messungen;
 
+use App\Models\Adresse;
 use App\Models\Gebaeude;
 use App\Models\GebaeudeAnlage;
 use App\Models\Impianto;
@@ -62,6 +63,23 @@ class AnlagenGebaeude extends Component
         unset($this->wahl["k$kodex"]);
     }
 
+    /** Die Vorschläge der angezeigten Seite übernehmen, mit der jeweils gewählten Auswahl */
+    public function seiteUebernehmen(array $kodexe): void
+    {
+        $zuordnung = app(AnlagenZuordnung::class);
+        $n = 0;
+        foreach ($this->daten($zuordnung)['zeilen'] as $z) {
+            $kodex = (string) $z['anlage']->Feld_a;
+            if (! $z['gebaeude'] && $z['treffer'] && in_array($kodex, array_map('strval', $kodexe), true)) {
+                $id = (int) ($this->wahl["k$kodex"] ?? 0) ?: $z['treffer'][0]['id'];
+                $n += $zuordnung->verknuepfen($kodex, $id) ? 1 : 0;
+                unset($this->wahl["k$kodex"]);
+            }
+        }
+        $this->resetPage();
+        session()->flash('success', "$n Anlage(n) verknüpft.");
+    }
+
     public function loesen(string $kodex): void
     {
         app(AnlagenZuordnung::class)->loesen($kodex);
@@ -100,18 +118,23 @@ class AnlagenGebaeude extends Component
     private function daten(AnlagenZuordnung $zuordnung): array
     {
         $gebaeude = Gebaeude::query()->toBase()
-            ->get(['id', 'codex', 'gebaeude_name', 'strasse', 'hausnummer', 'intern', 'plz', 'wohnort'])->keyBy('id');
+            ->get(['id', 'codex', 'gebaeude_name', 'strasse', 'hausnummer', 'intern', 'plz', 'wohnort', 'postadresse_id', 'rechnungsempfaenger_id'])
+            ->keyBy('id');
+        $adressen = Adresse::query()->toBase()->pluck('name', 'id');
+        foreach ($gebaeude as $g) {
+            $g->weitere_namen = trim(($adressen[$g->postadresse_id] ?? '') . ' ' . ($adressen[$g->rechnungsempfaenger_id] ?? ''));
+        }
         $links = GebaeudeAnlage::query()->toBase()->pluck('gebaeude_id', 'kodex');
 
         $anlagen = Impianto::query()->toBase()
             ->where('Feld_x', '1')
             ->orderBy('Feld_i')->orderBy('Feld_m')->orderBy('Feld_n')->orderBy('Feld_a')
-            ->get(['Feld_a', 'Feld_h', 'Feld_i', 'Feld_l', 'Feld_m', 'Feld_n', 'Feld_o', 'Feld_w', 'Feld_y']);
+            ->get(['Feld_a', 'Feld_h', 'Feld_i', 'Feld_l', 'Feld_m', 'Feld_n', 'Feld_o', 'Feld_p', 'Feld_q', 'Feld_t', 'Feld_u', 'Feld_v', 'Feld_w', 'Feld_y']);
 
-        $vorschlaege = $zuordnung->vorschlaege(
-            $anlagen->reject(fn ($a) => $gebaeude->has($links[$a->Feld_a] ?? 0)),
-            $gebaeude
-        );
+        [$verknuepft, $offen] = $anlagen->partition(fn ($a) => $gebaeude->has($links[$a->Feld_a] ?? 0));
+        $wieAndere = $verknuepft
+            ->mapWithKeys(fn ($a) => [AnlagenZuordnung::namensSchluessel($a) => (int) $links[$a->Feld_a]])->all();
+        $vorschlaege = $zuordnung->vorschlaege($offen, $gebaeude, $wieAndere);
 
         $worte = preg_split('/\s+/', mb_strtolower(trim($this->suche)), -1, PREG_SPLIT_NO_EMPTY);
         $zeilen = [];

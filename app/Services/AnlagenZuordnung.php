@@ -13,10 +13,30 @@ use Illuminate\Support\Collection;
 /**
  * Verbindet Anlagen (vom Amt) mit Gebäuden und sagt, wo heuer schon gemessen wurde.
  * Nur aktive Anlagen (Feld_x = 1) werden verknüpft. Wird eine später stillgelegt, zählt sie nicht mehr.
- * Vorschläge kommen aus Straße + Hausnummer + Ort + Name, verknüpft wird nur auf Klick.
+ * Vorschläge kommen aus Straße + Hausnummer + Ort + Name. Passt keine Adresse, zählt der Name allein. Verknüpft wird nur auf Klick.
  */
 class AnlagenZuordnung
 {
+    /** Wörter, die in vielen Namen stehen und nichts über das Gebäude sagen */
+    private const ALLGEMEIN = [
+        'alto', 'adige', 'suedtirol', 'suedtiroler', 'bozen', 'bolzano', 'leifers', 'laives', 'italia', 'heizraum',
+        'centro', 'zentrum', 'service', 'immobilien', 'immobiliare', 'residence', 'wohnhaus', 'wohnung', 'kessel',
+        'societa', 'azienda', 'betrieb', 'coop', 'cooperativa', 'genossenschaft', 'verwaltung', 'amministrazione',
+        'degli', 'delle', 'dello', 'fratelli',
+    ];
+
+    /** Ein gleicher Vorname allein ist kein Hinweis, zusammen mit dem Nachnamen schon */
+    private const VORNAMEN = [
+        'alessandro', 'alexander', 'alfred', 'andrea', 'andreas', 'angelo', 'anna', 'anton', 'antonio', 'barbara', 'bruno',
+        'carlo', 'christian', 'christine', 'claudia', 'claudio', 'daniel', 'daniela', 'david', 'elisabeth', 'elena', 'erich',
+        'ernst', 'fabio', 'florian', 'francesca', 'francesco', 'franco', 'franz', 'friedrich', 'georg', 'gerhard', 'giorgio',
+        'giovanni', 'giuseppe', 'guenther', 'hans', 'heinrich', 'helmut', 'herbert', 'hubert', 'jakob', 'johann', 'johannes',
+        'josef', 'karin', 'karl', 'kurt', 'laura', 'lorenzo', 'luca', 'luigi', 'manfred', 'marco', 'maria', 'mario', 'markus',
+        'martha', 'martin', 'matteo', 'matthias', 'michael', 'monika', 'norbert', 'oswald', 'othmar', 'paolo', 'paul', 'peter',
+        'petra', 'pietro', 'reinhard', 'renate', 'richard', 'robert', 'roberto', 'roland', 'rosa', 'rudolf', 'sandra',
+        'silvia', 'simon', 'stefan', 'stefano', 'thomas', 'ulrich', 'walter', 'werner', 'wilhelm', 'wolfgang',
+    ];
+
     /** @var array<int, array<int, array>> Jahr => Gebäude-ID => Status */
     private array $status = [];
 
@@ -187,12 +207,17 @@ class AnlagenZuordnung
     // ───────────────────────── Vorschläge ─────────────────────────
 
     /**
-     * @param iterable $anlagen  Feld_a, Feld_h, Feld_i, Feld_l, Feld_m, Feld_n, Feld_o, Feld_w
-     * @param iterable $gebaeude id, codex, gebaeude_name, strasse, hausnummer, intern, wohnort
+     * @param iterable $anlagen  Feld_a, Feld_h, Feld_i, Feld_l bis Feld_q, Feld_t bis Feld_w
+     * @param iterable $gebaeude id, codex, gebaeude_name, strasse, hausnummer, intern, wohnort,
+     *                           weitere_namen (Postadresse + Rechnungsempfänger, optional)
+     * @param array<string, int> $wieAndere Name der Anlage (siehe namensSchluessel) => Gebäude-ID bereits verknüpfter Anlagen
      * @return array<string, array{treffer: array<int, array{id:int, punkte:int, gruende:string[]}>, eindeutig:bool}>
      */
-    public function vorschlaege(iterable $anlagen, iterable $gebaeude): array
+    public function vorschlaege(iterable $anlagen, iterable $gebaeude, array $wieAndere = []): array
     {
+        $gebaeude = collect($gebaeude);
+        $namensIndex = null;
+
         // Gebäude nach Straße + Hausnummer ablegen
         $index = [];
         foreach ($gebaeude as $g) {
@@ -242,6 +267,12 @@ class AnlagenZuordnung
                 ];
             }
 
+            // Keine passende Adresse: über Namen, Adresse des Betreibers und bereits verknüpfte Anlagen suchen
+            if ($treffer === []) {
+                $namensIndex ??= $this->namensIndex($gebaeude);
+                $treffer = $this->ohneAdresse($a, $namen, $index, $namensIndex, $wieAndere[self::namensSchluessel($a)] ?? null);
+            }
+
             usort($treffer, fn ($x, $y) => $y['punkte'] <=> $x['punkte'] ?: $x['id'] <=> $y['id']);
             $eindeutig = $treffer !== [] && $treffer[0]['sicher']
                 && (count($treffer) === 1 || $treffer[0]['punkte'] - $treffer[1]['punkte'] >= 10);
@@ -253,6 +284,132 @@ class AnlagenZuordnung
         }
 
         return $ergebnis;
+    }
+
+    /** Gleicher Name und gleiche Adressangabe = vermutlich dasselbe Gebäude */
+    public static function namensSchluessel(object $a): string
+    {
+        return mb_strtolower(implode('|', array_map(
+            fn ($feld) => trim((string) ($a->$feld ?? '')), ['Feld_w', 'Feld_m', 'Feld_l', 'Feld_n', 'Feld_i']
+        )));
+    }
+
+    /** @return array{gebaeude: array<int, object>, worte: array<string, array<int, bool>>} Wort => Gebäude-ID => steht im Gebäudenamen */
+    private function namensIndex(Collection $gebaeude): array
+    {
+        $worte = [];
+        $liste = [];
+        foreach ($gebaeude as $g) {
+            $liste[$g->id] = $g;
+            foreach (self::namensWorte((string) ($g->weitere_namen ?? '')) as $wort) {
+                $worte[$wort][$g->id] = false;
+            }
+            foreach (self::namensWorte((string) $g->gebaeude_name) as $wort) {
+                $worte[$wort][$g->id] = true;
+            }
+        }
+
+        return ['gebaeude' => $liste, 'worte' => $worte];
+    }
+
+    private static function namensWorte(string $name): array
+    {
+        return array_values(array_filter(
+            TerminanfrageSuche::namensTeile($name),
+            fn ($w) => strlen($w) >= 4 && ! in_array($w, self::ALLGEMEIN, true)
+        ));
+    }
+
+    /** Schwächere Vorschläge. Sie gelten nie als eindeutig, jemand muss sie bestätigen. */
+    private function ohneAdresse(object $a, array $namen, array $index, array $namensIndex, ?int $wieAndere): array
+    {
+        $punkte = [];
+        $gruende = [];
+        $worteJe = [];
+
+        // Seltene Namen sagen viel ("Sportler"), häufige wenig ("Huber")
+        $worte = array_values(array_filter($namen, fn ($w) => strlen($w) >= 4 && ! in_array($w, self::ALLGEMEIN, true)));
+        foreach ($worte as $wort) {
+            $gleich = isset($namensIndex['worte'][$wort]) ? [$wort] : $this->aehnlicheWorte($wort, array_keys($namensIndex['worte']));
+            foreach ($gleich as $w) {
+                $ids = $namensIndex['worte'][$w];
+                $wert = match (true) {
+                    in_array($wort, self::VORNAMEN, true) => 4,
+                    count($ids) <= 3  => 20,
+                    count($ids) <= 6  => 14,
+                    count($ids) <= 15 => 8,
+                    default           => 4,
+                };
+                foreach ($ids as $id => $imGebaeudenamen) {
+                    $punkte[$id] = ($punkte[$id] ?? 0) + $wert * ($w === $wort ? 1 : 0.8) * ($imGebaeudenamen ? 1 : 0.8);
+                    $worteJe[$id][$wort] = true;
+                    $gruende[$id][$w !== $wort ? 'Name ähnlich' : ($imGebaeudenamen ? 'Name' : 'Name in Post-/Rechnungsadresse')] = true;
+                }
+            }
+        }
+        // Ein einzelner häufiger Name reicht nicht
+        $punkte = array_filter($punkte, fn ($p, $id) => $p >= 11 || count($worteJe[$id]) >= 2, ARRAY_FILTER_USE_BOTH);
+
+        // Adresse des Betreibers, wenn beim Aufstellungsort keine vollständige steht
+        foreach (array_unique([(string) ($a->Feld_u ?? ''), (string) ($a->Feld_t ?? '')]) as $text) {
+            [$strasse, $nummer] = $this->adresse($text, (string) ($a->Feld_v ?? ''));
+            foreach ($index[$this->schluessel($strasse)][$nummer] ?? [] as [$g]) {
+                if (! isset($gruende[$g->id]['Adresse Betreiber'])
+                    && self::gleicherOrt([(string) ($a->Feld_q ?? ''), (string) ($a->Feld_p ?? '')], (string) $g->wohnort) !== false) {
+                    $punkte[$g->id] = ($punkte[$g->id] ?? 0) + 18;
+                    $gruende[$g->id]['Adresse Betreiber'] = true;
+                }
+            }
+        }
+
+        if ($wieAndere !== null && isset($namensIndex['gebaeude'][$wieAndere])) {
+            $punkte[$wieAndere] = ($punkte[$wieAndere] ?? 0) + 30;
+            $gruende[$wieAndere]['wie andere Anlage'] = true;
+        }
+
+        $strassen = array_filter([$this->schluessel((string) $a->Feld_m), $this->schluessel((string) $a->Feld_l)]);
+        $treffer = [];
+        foreach ($punkte as $id => $p) {
+            $g = $namensIndex['gebaeude'][$id];
+            $ort = self::gleicherOrt([(string) $a->Feld_i, (string) $a->Feld_h], (string) $g->wohnort);
+            if ($ort === false) {
+                // Beim Amt steht manchmal die Nachbargemeinde: nur ein seltener Name rechtfertigt das
+                if ($p < 20) {
+                    continue;
+                }
+                $p -= 12;
+                $gruende[$id]['anderer Ort'] = true;
+            }
+            [$strasse] = $this->adresse((string) $g->strasse, (string) $g->hausnummer);
+            $gleicheStrasse = in_array($this->schluessel($strasse), $strassen, true);
+            $treffer[] = [
+                'id'      => (int) $id,
+                'punkte'  => (int) round(min($p, 60) + ($ort ? 5 : 0) + ($gleicheStrasse ? 12 : 0)),
+                'gruende' => array_merge(array_keys($gruende[$id]), $gleicheStrasse ? ['Straße'] : []),
+                'sicher'  => false,
+            ];
+        }
+
+        return $treffer;
+    }
+
+    /** Ein Tippfehler oder ein Wort im anderen: "Grafus"/"Graphus", "Raiffeisen"/"Raiffeisenkasse" */
+    private function aehnlicheWorte(string $wort, array $alle): array
+    {
+        $laenge = strlen($wort);
+        if ($laenge < 6) {
+            return [];
+        }
+
+        return array_values(array_filter($alle, function ($w) use ($wort, $laenge) {
+            $l = strlen($w = (string) $w);
+            if ($l < 6) {
+                return false;
+            }
+
+            return str_starts_with($w, $wort) || str_starts_with($wort, $w)
+                || (abs($l - $laenge) <= 1 && $w[0] === $wort[0] && levenshtein($w, $wort) <= ($laenge >= 7 ? 2 : 1));
+        }));
     }
 
     /** Hausnummer steht im eigenen Feld oder hinten an der Straße */
