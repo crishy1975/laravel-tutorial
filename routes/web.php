@@ -205,6 +205,10 @@ Route::middleware(['auth', 'admin'])->group(function () {
     // Gebäude: Log-Einzelaktionen (außerhalb der Gruppe wegen anderer URL-Struktur)
     Route::delete('/gebaeude/logs/{log}', [GebaeudeLogController::class, 'destroy'])->whereNumber('log')->name('gebaeude.logs.destroy');
     Route::post('/gebaeude/logs/{log}/erledigt', [GebaeudeLogController::class, 'erledigt'])->whereNumber('log')->name('gebaeude.logs.erledigt');
+    // Gebäude: Papierkorb (gelöschte anzeigen und wiederherstellen)
+    Route::get('/gebaeude-papierkorb', [\App\Http\Controllers\GebaeudePapierkorbController::class, 'index'])->name('gebaeude.papierkorb');
+    Route::post('/gebaeude-papierkorb/wiederherstellen', [\App\Http\Controllers\GebaeudePapierkorbController::class, 'wiederherstellen'])->name('gebaeude.papierkorb.wiederherstellen');
+
     Route::get('/gebaeude-erinnerungen', [GebaeudeLogController::class, 'erinnerungen'])->name('gebaeude.erinnerungen');
 
     // Gebäude: Aufschläge
