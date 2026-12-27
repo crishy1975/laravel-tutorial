@@ -256,11 +256,20 @@
                                     per {{ $a->vorschlag_weg === 'sms' ? 'SMS' : 'WhatsApp' }} am {{ $a->vorschlag_am?->timezone('Europe/Rome')->format('d.m.Y H:i') }}
                                 </div>
                                 @if (! $a->erledigt_at)
-                                    <button type="button" class="btn btn-outline-success btn-sm mt-1" wire:click="zusagen({{ $a->id }})">
+                                    <button type="button" class="btn btn-success btn-sm mt-1" wire:click="zusagen({{ $a->id }})">
                                         <i class="bi bi-check2-circle"></i> Kunde hat zugesagt
                                     </button>
                                 @endif
                             </div>
+                        @endif
+                        {{-- Schon zugesagt: gleicher Knopf, durchsichtig und ohne Funktion --}}
+                        @if ($a->termin_text && $a->vorschlag_am && ! $a->vorschlag_datum)
+                            <div class="mt-3">
+                                <span class="btn btn-outline-success btn-sm" style="pointer-events: none;"><i class="bi bi-check2-circle"></i> Kunde hat zugesagt</span>
+                            </div>
+                        @endif
+                        @if ($a->termin_text && $a->kalender_termin && ! $a->im_kalender && ! $a->erledigt_at)
+                            <div class="mt-2 small text-danger"><i class="bi bi-exclamation-triangle"></i> Im Google Kalender steht noch: {{ $a->kalender_termin }}. Dort bitte ändern oder löschen.</div>
                         @endif
                         @if (! $a->erledigt_at && $a->telefon)
                             <div class="mt-3" wire:ignore wire:key="vorschlag-{{ $a->id }}-{{ $a->updated_at?->timestamp }}"
@@ -294,7 +303,8 @@
                                          this.offen = false;
                                      },
                                  }">
-                                <button type="button" class="btn btn-primary btn-sm" x-on:click="offen = ! offen">
+                                {{-- Blau = noch nichts vorgeschlagen, durchsichtig = Kunde hat schon einen Vorschlag bekommen --}}
+                                <button type="button" class="btn {{ $a->vorschlag_am ? 'btn-outline-primary' : 'btn-primary' }} btn-sm" x-on:click="offen = ! offen">
                                     <i class="bi bi-calendar-plus"></i> Termin vorschlagen
                                 </button>
 
@@ -450,46 +460,10 @@
                         <button type="button" class="btn btn-outline-primary btn-sm" wire:click="bearbeiten({{ $a->id }})">
                             <i class="bi bi-pencil"></i> Bearbeiten
                         </button>
-                        <a href="{{ $a->google_kalender_link }}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm">
-                            <i class="bi bi-google"></i> In Google Kalender
+                        <a href="{{ $a->google_kalender_link }}" target="_blank" rel="noopener" x-on:click="$wire.kalenderMerken({{ $a->id }})"
+                           class="btn btn-sm {{ ! $a->termin_text ? 'btn-outline-secondary' : ($a->im_kalender ? 'btn-outline-primary' : 'btn-primary') }}">
+                            <i class="bi {{ $a->im_kalender ? 'bi-check-lg' : 'bi-google' }}"></i> {{ $a->im_kalender ? 'Im Google Kalender' : 'In Google Kalender' }}
                         </a>
-                        {{-- Termin-Text in die Zwischenablage --}}
-                        <button type="button" class="btn btn-outline-secondary btn-sm" data-text="{{ $a->kalender_text }}" data-link="{{ $a->uschiweb_link }}"
-                                x-data="{
-                                    ok: false,
-                                    async kopieren() {
-                                        const text = this.$root.dataset.text;
-                                        const link = this.$root.dataset.link;
-                                        const html = document.createElement('div');
-                                        text.split('\n').forEach((zeile, i) => {
-                                            if (i) html.append(document.createElement('br'));
-                                            if (zeile !== link) return html.append(zeile);
-                                            const a = document.createElement('a');
-                                            a.href = link;
-                                            a.textContent = 'In uschiWeb öffnen';
-                                            html.append(a);
-                                        });
-                                        try {
-                                            {{-- Mit Link für Kalender, die formatierten Text annehmen, sonst reiner Text --}}
-                                            await navigator.clipboard.write([new ClipboardItem({
-                                                'text/html': new Blob([html.innerHTML], { type: 'text/html' }),
-                                                'text/plain': new Blob([text], { type: 'text/plain' }),
-                                            })]);
-                                        } catch (e) {
-                                            const feld = document.createElement('textarea');
-                                            feld.value = text;
-                                            document.body.append(feld);
-                                            feld.select();
-                                            document.execCommand('copy');
-                                            feld.remove();
-                                        }
-                                        this.ok = true;
-                                        setTimeout(() => this.ok = false, 2000);
-                                    }
-                                }"
-                                x-on:click="kopieren()">
-                            <i class="bi bi-calendar-plus"></i> <span x-text="ok ? 'Kopiert' : 'Für Kalender kopieren'">Für Kalender kopieren</span>
-                        </button>
                         @if ($a->erledigt_at)
                             <button type="button" class="btn btn-outline-secondary btn-sm" wire:click="wiederOeffnen({{ $a->id }})">
                                 Wieder öffnen

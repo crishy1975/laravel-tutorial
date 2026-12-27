@@ -349,12 +349,33 @@ class TerminanfragenListe extends Component
             if (! $a->vorschlag_datum) {
                 return;
             }
-            DB::transaction(fn () => $this->terminSpeichern($a, [
-                'termin_datum' => $a->vorschlag_datum,
-                'termin_von'   => $a->vorschlag_von,
-                'termin_bis'   => $a->vorschlag_bis,
-            ]));
+            DB::transaction(function () use ($a) {
+                $vorher = $a->termin_text;
+                $gesendet = $a->only(['vorschlag_weg', 'vorschlag_am']);
+                $this->terminSpeichern($a, [
+                    'termin_datum' => $a->vorschlag_datum,
+                    'termin_von'   => $a->vorschlag_von,
+                    'termin_bis'   => $a->vorschlag_bis,
+                ]);
+                // Vorschlag ist erledigt. vorschlag_am bleibt: Der Kunde kennt diesen Termin.
+                $a->fill($gesendet + ['vorschlag_datum' => null, 'vorschlag_von' => null, 'vorschlag_bis' => null])->save();
+                if ($vorher === $a->termin_text) {
+                    $a->gebaeude?->notizHinzufuegen("Kunde hat Termin zugesagt: {$a->termin_text}");
+                }
+            });
             $this->meldung = "Termin steht: {$a->name}, {$a->termin_text}. Du findest ihn jetzt unter „Termine“.";
+        });
+    }
+
+    /** Klick auf „In Google Kalender“: merken, mit welcher Zeit der Termin dort steht */
+    public function kalenderMerken(int $id): void
+    {
+        $this->versuche(function () use ($id) {
+            $a = Terminanfrage::findOrFail($id);
+            if ($a->termin_text) {
+                // updated_at bleibt: sonst würde ein offener Terminvorschlag zugeklappt
+                Terminanfrage::whereKey($id)->toBase()->update(['kalender_termin' => $a->termin_text]);
+            }
         });
     }
 
