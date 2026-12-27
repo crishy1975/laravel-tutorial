@@ -354,6 +354,33 @@ class TerminanfragenListe extends Component
         });
     }
 
+    /** Termin in 15-Minuten-Schritten früher (-) oder später (+), die Dauer bleibt gleich */
+    public function verschieben(int $id, int $minuten): void
+    {
+        if ($minuten === 0 || $minuten % 15 !== 0) {
+            return;
+        }
+
+        $this->meldung = null;
+        $this->versuche(function () use ($id, $minuten) {
+            $a = Terminanfrage::with('gebaeude')->findOrFail($id);
+            if (! $a->termin_datum || $a->erledigt_at) {
+                return;
+            }
+
+            $neu = [];
+            foreach (['termin_von', 'termin_bis'] as $feld) {
+                [$stunde, $minute] = array_map('intval', explode(':', $a->{$feld}));
+                $zeit = $stunde * 60 + $minute + $minuten;
+                if ($zeit < 0 || $zeit >= 24 * 60) {
+                    return;   // bleibt am selben Tag
+                }
+                $neu[$feld] = sprintf('%02d:%02d', intdiv($zeit, 60), $zeit % 60);
+            }
+            DB::transaction(fn () => $this->terminSpeichern($a, $neu));
+        });
+    }
+
     /** Speichert und vermerkt beim verknüpften Gebäude, wenn sich der Termin geändert hat */
     private function terminSpeichern(Terminanfrage $anfrage, array $daten): void
     {
