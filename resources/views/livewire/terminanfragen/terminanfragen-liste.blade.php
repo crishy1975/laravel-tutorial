@@ -1,485 +1,560 @@
-{{-- PFAD: resources/views/livewire/terminanfragen/terminanfragen-liste.blade.php --}}
-<div class="container-fluid py-3" wire:poll.60s>
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <h4 class="mb-0"><i class="bi bi-telephone-inbound"></i> Terminanfragen</h4>
-        <button type="button" class="btn btn-success btn-sm ms-sm-auto" wire:click="neu">
-            <i class="bi bi-plus-lg"></i> Neuer Termin
-        </button>
-        <div class="btn-group">
-            <button type="button" wire:click="zeige('offen')"
-                    class="btn btn-sm {{ $anfrage === '' && $status === 'offen' ? 'btn-primary' : 'btn-outline-primary' }}">
-                Offen ({{ $anzahlOffen }})
-            </button>
-            <button type="button" wire:click="zeige('termine')"
-                    class="btn btn-sm {{ $anfrage === '' && $status === 'termine' ? 'btn-primary' : 'btn-outline-primary' }}">
-                Termine ({{ $anzahlTermine }})
-            </button>
-            <button type="button" wire:click="zeige('erledigt')"
-                    class="btn btn-sm {{ $anfrage === '' && $status === 'erledigt' ? 'btn-primary' : 'btn-outline-primary' }}">
-                Erledigt
-            </button>
-        </div>
-    </div>
+<?php
+// PFAD: app/Livewire/Terminanfragen/TerminanfragenListe.php
 
-    @if ($fehler)
-        <div class="alert alert-danger">{{ $fehler }}</div>
-    @endif
+namespace App\Livewire\Terminanfragen;
 
-    @if ($meldung)
-        <div class="alert alert-success">{{ $meldung }}</div>
-    @endif
+use App\Models\Gebaeude;
+use App\Models\Terminanfrage;
+use App\Models\Textvorschlag;
+use App\Services\TerminanfrageZuordnung;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
+use Livewire\Component;
+use Livewire\WithPagination;
 
-    {{-- ══ FORMULAR: NEU / BEARBEITEN ══ --}}
-    @if ($formularOffen)
-        <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(0, 0, 0, .5);" wire:key="formular-{{ $bearbeiteId ?? 'neu' }}">
-            <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
-                <form class="modal-content" wire:submit="speichern" novalidate>
-                    <div class="modal-header py-2">
-                        <h5 class="modal-title">{{ $formMehrere ? 'Termin für ' . count($formMehrere) . ' Gebäude' : ($bearbeiteId ? 'Bearbeiten' : 'Neuer Termin') }}</h5>
-                        <button type="button" class="btn-close" aria-label="Schließen" wire:click="formularSchliessen"></button>
-                    </div>
-                    <div class="modal-body">
-                        @if ($formGebaeudeText !== '')
-                            <div class="mb-2"><i class="bi bi-building-check text-success"></i> Gebäude: <strong>{{ $formGebaeudeText }}</strong></div>
-                        @endif
-                        @if ($formMehrere)
-                            <div class="border rounded mb-3" style="max-height: 220px; overflow-y: auto;">
-                                @foreach ($formMehrere as $m)
-                                    <div class="d-flex justify-content-between align-items-center gap-2 px-2 py-1 border-bottom" wire:key="mehrere-{{ $m['id'] }}">
-                                        <div class="small">
-                                            {{ $m['text'] }}
-                                            @if ($m['hinweis'])
-                                                <div class="text-danger">{{ $m['hinweis'] }}</div>
-                                            @endif
-                                        </div>
-                                        <button type="button" class="btn btn-sm btn-link text-muted p-1" title="Aus der Auswahl nehmen" aria-label="Aus der Auswahl nehmen"
-                                                wire:click="ausAuswahl({{ $m['id'] }})"><i class="bi bi-x-lg"></i></button>
-                                    </div>
-                                @endforeach
-                            </div>
-                        @endif
-                        @if ($formHinweis)
-                            <div class="alert alert-warning py-2">{{ $formHinweis }}</div>
-                        @endif
-                        <div class="row g-2">
-                            <div class="col-12 col-sm-6">
-                                <label class="form-label small mb-1" for="f-datum">Termin am</label>
-                                <input type="date" id="f-datum" class="form-control @error('form.termin_datum') is-invalid @enderror" wire:model="form.termin_datum">
-                                @error('form.termin_datum') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                            </div>
-                            <div class="col-6 col-sm-3">
-                                <label class="form-label small mb-1" for="f-von">Von</label>
-                                <input type="time" id="f-von" class="form-control @error('form.termin_von') is-invalid @enderror" wire:model="form.termin_von">
-                                @error('form.termin_von') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                            </div>
-                            <div class="col-6 col-sm-3">
-                                <label class="form-label small mb-1" for="f-bis">Bis</label>
-                                <input type="time" id="f-bis" class="form-control @error('form.termin_bis') is-invalid @enderror" wire:model="form.termin_bis">
-                                @error('form.termin_bis') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                            </div>
-                            <div class="col-12 small text-muted">{{ $formMehrere ? 'Dieselbe Zeit für alle. Einzelne kannst du danach unter „Termine“ verschieben.' : 'Ohne Datum bleibt der Eintrag unter „Offen“.' }}</div>
+#[Layout('layouts.app')]
+#[Title('Terminanfragen')]
+class TerminanfragenListe extends Component
+{
+    use WithPagination;
 
-                            <div class="col-12 col-sm-7">
-                                <label class="form-label small mb-1" for="f-art">Worum geht es?</label>
-                                <select id="f-art" class="form-select" wire:model.live="form.art">
-                                    @foreach (\App\Models\Terminanfrage::ARTEN as $wert => $text)
-                                        <option value="{{ $wert }}">{{ $text }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            @if (! $formMehrere)
-                            <div class="col-12 col-sm-5">
-                                <label class="form-label small mb-1" for="f-sprache">Sprache des Kunden</label>
-                                <select id="f-sprache" class="form-select" wire:model="form.sprache">
-                                    <option value="de">Deutsch</option>
-                                    <option value="it">Italienisch</option>
-                                </select>
-                            </div>
+    /** Standardtext für den Terminvorschlag, in der Sprache der Anfrage */
+    private const VORSCHLAG_TEXT = [
+        'de' => "Guten Tag {{NAME}}, hier ist der Kaminkehrer Resch. Wir können am {{DATUM}} zwischen {{VON}} und {{BIS}} Uhr zu Ihnen kommen. Passt Ihnen das? Bitte antworten Sie kurz auf diese Nachricht. Danke, Resch GmbH",
+        'it' => "Buongiorno {{NAME}}, qui lo spazzacamino Resch. Possiamo venire da voi il {{DATUM}} tra le {{VON}} e le {{BIS}}. Va bene? Vi preghiamo di rispondere brevemente a questo messaggio. Grazie, Resch S.r.l.",
+    ];
 
-                            <div class="col-12 col-sm-6">
-                                <label class="form-label small mb-1" for="f-name">Name *</label>
-                                <input type="text" id="f-name" class="form-control @error('form.name') is-invalid @enderror" maxlength="100" wire:model="form.name">
-                                @error('form.name') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                            </div>
-                            <div class="col-12 col-sm-6">
-                                <label class="form-label small mb-1" for="f-telefon">Telefon{{ $formGebaeudeId ? '' : ' *' }}</label>
-                                <input type="tel" id="f-telefon" class="form-control @error('form.telefon') is-invalid @enderror" maxlength="40" wire:model="form.telefon">
-                                @error('form.telefon') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                            </div>
-                            <div class="col-12 col-sm-7">
-                                <label class="form-label small mb-1" for="f-strasse">Straße und Hausnummer</label>
-                                <input type="text" id="f-strasse" class="form-control" maxlength="120" wire:model="form.strasse">
-                            </div>
-                            <div class="col-12 col-sm-5">
-                                <label class="form-label small mb-1" for="f-ort">Ort</label>
-                                <input type="text" id="f-ort" class="form-control" maxlength="80" wire:model="form.ort">
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small mb-1" for="f-email">E-Mail</label>
-                                <input type="email" id="f-email" class="form-control @error('form.email') is-invalid @enderror" maxlength="150" wire:model="form.email">
-                                @error('form.email') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                            </div>
-                            @endif
+    protected string $paginationTheme = 'bootstrap';
 
-                            @if (! $formMehrere && ($form['art'] ?? '') === 'pellet')
-                                <div class="col-12 col-sm-6" wire:key="f-modell-feld">
-                                    <label class="form-label small mb-1" for="f-modell">Marke und Modell</label>
-                                    <input type="text" id="f-modell" class="form-control" maxlength="100" wire:model="form.modell">
-                                </div>
-                                <div class="col-12 col-sm-6" wire:key="f-serie-feld">
-                                    <label class="form-label small mb-1" for="f-serie">Seriennummer</label>
-                                    <input type="text" id="f-serie" class="form-control" maxlength="60" wire:model="form.seriennummer">
-                                </div>
-                            @endif
+    #[Url]
+    public string $status = 'offen';   // offen | termine | erledigt
 
-                            <div class="col-12" wire:key="f-notiz-feld">
-                                <label class="form-label small mb-1" for="f-notiz">Notiz</label>
-                                <textarea id="f-notiz" class="form-control" rows="3" maxlength="3000" wire:model="form.nachricht"></textarea>
-                            </div>
-                            <div class="col-12" wire:key="f-dringend-feld">
-                                <div class="form-check">
-                                    <input type="checkbox" id="f-dringend" class="form-check-input" wire:model="form.dringend">
-                                    <label class="form-check-label" for="f-dringend">Dringend</label>
-                                </div>
-                            </div>
-                        </div>
-                        @if ($fehler)
-                            <div class="alert alert-danger mt-3 mb-0">{{ $fehler }}</div>
-                        @endif
-                    </div>
-                    <div class="modal-footer py-2">
-                        <button type="button" class="btn btn-secondary" wire:click="formularSchliessen">Abbrechen</button>
-                        <button type="submit" class="btn btn-success" wire:loading.attr="disabled" wire:target="speichern">Speichern</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    @endif
+    // Nur eine bestimmte Anfrage zeigen (Link aus dem Kalender)
+    #[Url(except: '')]
+    public string $anfrage = '';
 
-    <div class="row g-3">
-        @forelse ($anfragen as $a)
-            <div class="col-12 col-lg-6 col-xxl-4" wire:key="anfrage-{{ $a->id }}">
-                <div class="card h-100 {{ $a->dringend && ! $a->erledigt_at ? 'border-danger border-2' : '' }}">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between gap-2 mb-2">
-                            <div>
-                                @if ($a->dringend)
-                                    <span class="badge bg-danger">DRINGEND</span>
-                                @endif
-                                <span class="badge bg-secondary">{{ $a->art_text }}</span>
-                                @if ($a->sprache === 'it')
-                                    <span class="badge bg-info text-dark">Italienisch</span>
-                                @endif
-                            </div>
-                            <small class="text-muted text-nowrap">{{ $a->created_at->timezone('Europe/Rome')->format('d.m.Y H:i') }}</small>
-                        </div>
+    // Gebäude von Hand suchen: bei welcher Anfrage ist das Suchfeld offen?
+    public ?int $sucheFuer = null;
+    public string $suchtext = '';
 
-                        <h5 class="mb-1">{{ $a->name }}</h5>
-                        <div>
-                            @if ($a->adresse)
-                                <a href="{{ $a->karten_link }}" target="_blank" rel="noopener">{{ $a->adresse }}</a>
-                            @endif
-                        </div>
-                        @if ($a->email)
-                            <div><a href="mailto:{{ $a->email }}">{{ $a->email }}</a></div>
-                        @endif
-                        @if ($a->rueckruf !== 'egal')
-                            <div>Rückruf am besten: <strong>{{ ucfirst($a->rueckruf) }}</strong></div>
-                        @endif
+    public ?string $fehler = null;
+    public ?string $meldung = null;
 
-                        @if ($a->art === 'pellet')
-                            <div class="mt-2 p-2 bg-light rounded text-dark">
-                                <div>Modell: <strong>{{ $a->modell ?: '–' }}</strong></div>
-                                <div>Seriennummer: <strong>{{ $a->seriennummer ?: '–' }}</strong></div>
-                                @if ($a->typenschild_unbekannt)
-                                    <div class="text-muted">Kunde findet das Typenschild nicht</div>
-                                @endif
-                                @if ($a->foto_pfad)
-                                    <a href="{{ route('terminanfragen.foto', $a) }}" target="_blank">
-                                        <img src="{{ route('terminanfragen.foto', $a) }}" alt="Typenschild" loading="lazy"
-                                             class="img-fluid rounded mt-2" style="max-height: 220px;">
-                                    </a>
-                                @endif
-                            </div>
-                        @endif
+    // Formular "Neuer Termin" / "Bearbeiten"
+    public bool $formularOffen = false;
+    public ?int $bearbeiteId = null;   // null = neu
+    public array $form = [];
 
-                        @if ($a->nachricht)
-                            <div class="mt-2" style="white-space: pre-line; overflow-wrap: anywhere;">{{ $a->nachricht }}</div>
-                        @endif
+    // Termin aus der Reinigungsplanung: wird beim Speichern mit diesem Gebäude verknüpft
+    public ?int $formGebaeudeId = null;
+    public string $formGebaeudeText = '';
+    public ?string $formHinweis = null;
 
-                        {{-- ══ TERMIN VORSCHLAGEN ══ --}}
-                        @if ($a->termin_text)
-                            <div class="mt-3 p-2 rounded bg-success-subtle text-success-emphasis">
-                                <i class="bi bi-calendar-check"></i> Termin: <strong>{{ $a->termin_text }}</strong>
-                                @if ($a->termin_datum->toDateString() < now('Europe/Rome')->toDateString() && ! $a->erledigt_at)
-                                    <span class="badge bg-warning text-dark">vorbei</span>
-                                @endif
-                            </div>
-                        @endif
-                        @if ($a->vorschlag_text)
-                            <div class="mt-3">
-                                <i class="bi bi-calendar-event text-primary"></i> Vorgeschlagen: <strong>{{ $a->vorschlag_text }}</strong>
-                                <div class="small text-muted">
-                                    per {{ $a->vorschlag_weg === 'sms' ? 'SMS' : 'WhatsApp' }} am {{ $a->vorschlag_am?->timezone('Europe/Rome')->format('d.m.Y H:i') }}
-                                </div>
-                                @if (! $a->erledigt_at)
-                                    <button type="button" class="btn btn-outline-success btn-sm mt-1" wire:click="zusagen({{ $a->id }})">
-                                        <i class="bi bi-check2-circle"></i> Kunde hat zugesagt
-                                    </button>
-                                @endif
-                            </div>
-                        @endif
-                        @if (! $a->erledigt_at && $a->telefon)
-                            <div class="mt-3" wire:ignore wire:key="vorschlag-{{ $a->id }}-{{ $a->updated_at?->timestamp }}"
-                                 data-id="{{ $a->id }}" data-name="{{ $a->name }}" data-nummer="{{ $a->telefon_international }}"
-                                 data-datum="{{ $naechsterTag }}" data-text="{{ $standardText[$a->sprache] ?? $standardText['de'] }}"
-                                 x-data="{
-                                     offen: false,
-                                     datum: $el.dataset.datum,
-                                     von: '09:00',
-                                     bis: '12:00',
-                                     text: $el.dataset.text,
-                                     get nachricht() {
-                                         const [j, m, t] = this.datum.split('-');
-                                         const werte = {
-                                             NAME: this.$root.dataset.name,
-                                             DATUM: this.datum ? t + '.' + m + '.' + j : '',
-                                             VON: this.von,
-                                             BIS: this.bis,
-                                             ZEIT: this.von + ' - ' + this.bis,
-                                         };
-                                         return this.text.replace(/\{\{(NAME|DATUM|VON|BIS|ZEIT)\}\}/g, (alles, feld) => werte[feld]);
-                                     },
-                                     get bereit() { return this.datum && this.von && this.bis && this.von < this.bis && this.text.trim() !== ''; },
-                                     get sms() {
-                                         const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-                                         return 'sms:+' + this.$root.dataset.nummer + (ios ? '&' : '?') + 'body=' + encodeURIComponent(this.nachricht);
-                                     },
-                                     get whatsapp() { return 'https://wa.me/' + this.$root.dataset.nummer + '?text=' + encodeURIComponent(this.nachricht); },
-                                     gesendet(weg) {
-                                         this.$wire.vorschlagMerken(Number(this.$root.dataset.id), this.datum, this.von, this.bis, weg);
-                                         this.offen = false;
-                                     },
-                                 }">
-                                <button type="button" class="btn btn-primary btn-sm" x-on:click="offen = ! offen">
-                                    <i class="bi bi-calendar-plus"></i> Termin vorschlagen
-                                </button>
+    // Mehrere Gebäude auf einmal: [['id' => 1, 'text' => 'rom12 …', 'hinweis' => ?string], …]
+    public array $formMehrere = [];
 
-                                <div class="border rounded p-2 mt-2" x-show="offen" x-cloak style="display: none;">
-                                    <div class="row g-2 mb-2">
-                                        <div class="col-12 col-sm-5">
-                                            <label class="form-label small mb-1">Datum</label>
-                                            <input type="date" class="form-control form-control-sm" x-model="datum">
-                                        </div>
-                                        <div class="col-6 col-sm">
-                                            <label class="form-label small mb-1">Von</label>
-                                            <input type="time" class="form-control form-control-sm" x-model="von">
-                                        </div>
-                                        <div class="col-6 col-sm">
-                                            <label class="form-label small mb-1">Bis</label>
-                                            <input type="time" class="form-control form-control-sm" x-model="bis">
-                                        </div>
-                                    </div>
+    private const HOECHSTENS = 100;
 
-                                    <select class="form-select form-select-sm mb-2" aria-label="Vorlage"
-                                            x-on:change="text = $event.target.value || $root.dataset.text">
-                                        <option value="">Standardtext ({{ $a->sprache === 'it' ? 'Italienisch' : 'Deutsch' }})</option>
-                                        @foreach ($vorlagen as $vorlage)
-                                            <option value="{{ $vorlage->text }}">{{ $vorlage->anzeige_name }}</option>
-                                        @endforeach
-                                    </select>
+    /** Aufruf aus der Reinigungsplanung: /terminanfragen?gebaeude=1 oder ?gebaeude=1,2,3 */
+    public function mount(): void
+    {
+        $werte = request()->query('gebaeude');
+        $ids = is_string($werte) ? array_filter(array_map('intval', explode(',', $werte)), fn ($id) => $id > 0) : [];
+        if (! $ids) {
+            return;
+        }
 
-                                    <textarea class="form-control form-control-sm mb-2" rows="5" aria-label="Nachricht" x-model="text"></textarea>
+        $gebaeude = $this->holeGebaeude(array_slice(array_unique($ids), 0, self::HOECHSTENS));
+        if (count($gebaeude) === 1) {
+            $this->neuFuerGebaeude($gebaeude->first());
+        } elseif (count($gebaeude) > 1) {
+            $this->neuFuerMehrere($gebaeude);
+        }
+    }
 
-                                    <div class="small text-muted">So bekommt es der Kunde:</div>
-                                    <div class="bg-light text-dark rounded p-2 mb-2 small" style="white-space: pre-wrap; overflow-wrap: anywhere;" x-text="nachricht"></div>
+    /** Gebäude mit Kontaktadressen, sortiert wie in der Reinigungsplanung */
+    private function holeGebaeude(array $ids)
+    {
+        return Gebaeude::with(['postadresse', 'rechnungsempfaenger'])->whereIn('id', $ids)->sortByAddress()->get();
+    }
 
-                                    @if ($a->ist_festnetz)
-                                        <div class="small text-danger mb-2">Festnetznummer: SMS und WhatsApp kommen dort meist nicht an. Besser anrufen.</div>
-                                    @endif
-                                    <div class="small text-danger mb-2" x-show="! bereit">Bitte Datum, Uhrzeit (Von vor Bis) und Text prüfen.</div>
+    public function zeige(string $status): void
+    {
+        $this->status = in_array($status, ['termine', 'erledigt'], true) ? $status : 'offen';
+        $this->meldung = null;
+        $this->anfrage = '';
+        $this->sucheSchliessen();
+        $this->resetPage();
+    }
 
-                                    <div x-show="bereit">
-                                      <div class="d-flex gap-2">
-                                        <a class="btn btn-outline-primary btn-sm" x-bind:href="sms" x-on:click="gesendet('sms')">
-                                            <i class="bi bi-chat-dots"></i> SMS
-                                        </a>
-                                        <a class="btn btn-success btn-sm" target="_blank" rel="noopener" x-bind:href="whatsapp" x-on:click="gesendet('whatsapp')">
-                                            <i class="bi bi-whatsapp"></i> WhatsApp
-                                        </a>
-                                        <a class="btn btn-link btn-sm ms-auto" href="{{ route('textvorschlaege.index') }}" target="_blank">Vorlagen verwalten</a>
-                                      </div>
-                                    </div>
-                                </div>
-                            </div>
-                        @endif
+    public function erledigt(int $id): void
+    {
+        Terminanfrage::whereKey($id)->update(['erledigt_at' => now()]);
+    }
 
-                        {{-- ══ GEBÄUDE ══ --}}
-                        <div class="mt-3 pt-3 border-top">
-                            @if ($g = $a->gebaeude)
-                                <div class="d-flex justify-content-between align-items-start gap-2">
-                                    <div>
-                                        <i class="bi bi-building-check text-success"></i>
-                                        @if (Route::has('gebaeude.edit'))
-                                            <a href="{{ route('gebaeude.edit', $g->id) }}"><strong>{{ $g->codex }}</strong> {{ $g->gebaeude_name }}</a>
-                                        @else
-                                            <strong>{{ $g->codex }}</strong> {{ $g->gebaeude_name }}
-                                        @endif
-                                        <div class="small text-muted">{{ $g->adresse_kurz }}, {{ $g->wohnort }}</div>
-                                        <div class="small">
-                                            Letzter Termin: {{ $g->letzter_termin?->format('d.m.Y') ?? '–' }}
-                                            @if ($g->faellig)
-                                                <span class="badge bg-warning text-dark">Fällig</span>
-                                            @endif
-                                        </div>
-                                    </div>
-                                    <button type="button" class="btn btn-link btn-sm text-muted p-0" wire:click="loesen({{ $a->id }})"
-                                            wire:confirm="Verknüpfung lösen? Foto und Log-Eintrag werden beim Gebäude wieder entfernt.">
-                                        Lösen
-                                    </button>
-                                </div>
-                                @php
-                                    $neueNummer = $a->telefon ? \App\Services\TerminanfrageZuordnung::freiesTelefonfeld($a) : null;
-                                    $neueEmail  = \App\Services\TerminanfrageZuordnung::emailFrei($a);
-                                @endphp
-                                @if ($neueNummer || $neueEmail)
-                                    <button type="button" class="btn btn-outline-secondary btn-sm mt-2" wire:click="kontaktUebernehmen({{ $a->id }})">
-                                        <i class="bi bi-person-plus"></i>
-                                        {{ implode(' und ', array_filter([$neueNummer ? 'Nummer' : null, $neueEmail ? 'E-Mail' : null])) }} beim Gebäude eintragen
-                                    </button>
-                                @endif
-                            @else
-                                @php $v = $vorschlaege[$a->id] ?? null; @endphp
-                                @if ($v && $v['treffer'])
-                                    <div class="small text-muted mb-1">Gehört vermutlich zu:</div>
-                                    @foreach ($v['treffer'] as $t)
-                                        @if ($g = $gebaeude->get($t['id']))
-                                            <div class="d-flex justify-content-between align-items-center gap-2 py-1" wire:key="v-{{ $a->id }}-{{ $g->id }}">
-                                                <div class="small">
-                                                    <strong>{{ $g->codex }}</strong> {{ $g->gebaeude_name }}<br>
-                                                    {{ $g->adresse_kurz }}, {{ $g->wohnort }}
-                                                    <span class="badge {{ $t['punkte'] >= 75 ? 'bg-success' : ($t['punkte'] >= 40 ? 'bg-primary' : 'bg-secondary') }}">{{ implode(' + ', $t['gruende']) }}</span>
-                                                </div>
-                                                <button type="button" class="btn btn-outline-success btn-sm" wire:click="verknuepfen({{ $a->id }}, {{ $g->id }})" wire:loading.attr="disabled">
-                                                    Verknüpfen
-                                                </button>
-                                            </div>
-                                        @endif
-                                    @endforeach
-                                    @if ($v['anzahl'] > count($v['treffer']))
-                                        <div class="small text-muted">und {{ $v['anzahl'] - count($v['treffer']) }} weitere, bitte suchen</div>
-                                    @endif
-                                @elseif ($v)
-                                    <div class="small text-muted">Kein passendes Gebäude gefunden.</div>
-                                @endif
+    public function wiederOeffnen(int $id): void
+    {
+        Terminanfrage::whereKey($id)->update(['erledigt_at' => null]);
+    }
 
-                                <a href="{{ route('terminanfragen.gebaeude-neu', $a->id) }}" class="btn btn-outline-primary btn-sm d-table mt-2 mb-1">
-                                    <i class="bi bi-building-add"></i> Als neues Gebäude anlegen
-                                </a>
+    public function loeschen(int $id): void
+    {
+        Terminanfrage::find($id)?->delete();
+    }
 
-                                @if ($sucheFuer === $a->id)
-                                    <div class="input-group input-group-sm mt-2">
-                                        <input type="search" class="form-control" placeholder="Codex, Name, Straße, Nummer" autofocus
-                                               wire:model.live.debounce.400ms="suchtext">
-                                        <button type="button" class="btn btn-outline-secondary" wire:click="sucheSchliessen">Schließen</button>
-                                    </div>
-                                    @foreach ($suchergebnisse as $g)
-                                        <div class="d-flex justify-content-between align-items-center gap-2 py-1" wire:key="s-{{ $a->id }}-{{ $g->id }}">
-                                            <div class="small"><strong>{{ $g->codex }}</strong> {{ $g->gebaeude_name }}<br>{{ $g->adresse_kurz }}, {{ $g->wohnort }}</div>
-                                            <button type="button" class="btn btn-outline-success btn-sm" wire:click="verknuepfen({{ $a->id }}, {{ $g->id }})">Verknüpfen</button>
-                                        </div>
-                                    @endforeach
-                                    @if (mb_strlen(trim($suchtext)) >= 2 && $suchergebnisse->isEmpty())
-                                        <div class="small text-muted mt-1">Nichts gefunden.</div>
-                                    @endif
-                                @else
-                                    <button type="button" class="btn btn-link btn-sm p-0 mt-1" wire:click="sucheOeffnen({{ $a->id }})">
-                                        <i class="bi bi-search"></i> Gebäude suchen
-                                    </button>
-                                    @if ($v)
-                                        <button type="button" class="btn btn-link btn-sm text-muted p-0 mt-1 ms-3" wire:click="neuSuchen({{ $a->id }})">
-                                            Vorschläge erneuern
-                                        </button>
-                                    @endif
-                                @endif
-                            @endif
-                        </div>
-                    </div>
+    // ── Termin eintragen und bearbeiten ────────────────────────────
 
-                    <div class="card-footer d-flex flex-wrap gap-2">
-                        @if ($a->telefon)
-                            <a href="tel:{{ $a->telefon_link }}" class="btn btn-success btn-sm">
-                                <i class="bi bi-telephone"></i> {{ $a->telefon }}
-                            </a>
-                        @endif
-                        <button type="button" class="btn btn-outline-primary btn-sm" wire:click="bearbeiten({{ $a->id }})">
-                            <i class="bi bi-pencil"></i> Bearbeiten
-                        </button>
-                        <a href="{{ $a->google_kalender_link }}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm">
-                            <i class="bi bi-google"></i> In Google Kalender
-                        </a>
-                        {{-- Termin-Text in die Zwischenablage --}}
-                        <button type="button" class="btn btn-outline-secondary btn-sm" data-text="{{ $a->kalender_text }}" data-link="{{ $a->uschiweb_link }}"
-                                x-data="{
-                                    ok: false,
-                                    async kopieren() {
-                                        const text = this.$root.dataset.text;
-                                        const link = this.$root.dataset.link;
-                                        const html = document.createElement('div');
-                                        text.split('\n').forEach((zeile, i) => {
-                                            if (i) html.append(document.createElement('br'));
-                                            if (zeile !== link) return html.append(zeile);
-                                            const a = document.createElement('a');
-                                            a.href = link;
-                                            a.textContent = 'In uschiWeb öffnen';
-                                            html.append(a);
-                                        });
-                                        try {
-                                            {{-- Mit Link für Kalender, die formatierten Text annehmen, sonst reiner Text --}}
-                                            await navigator.clipboard.write([new ClipboardItem({
-                                                'text/html': new Blob([html.innerHTML], { type: 'text/html' }),
-                                                'text/plain': new Blob([text], { type: 'text/plain' }),
-                                            })]);
-                                        } catch (e) {
-                                            const feld = document.createElement('textarea');
-                                            feld.value = text;
-                                            document.body.append(feld);
-                                            feld.select();
-                                            document.execCommand('copy');
-                                            feld.remove();
-                                        }
-                                        this.ok = true;
-                                        setTimeout(() => this.ok = false, 2000);
-                                    }
-                                }"
-                                x-on:click="kopieren()">
-                            <i class="bi bi-calendar-plus"></i> <span x-text="ok ? 'Kopiert' : 'Für Kalender kopieren'">Für Kalender kopieren</span>
-                        </button>
-                        @if ($a->erledigt_at)
-                            <button type="button" class="btn btn-outline-secondary btn-sm" wire:click="wiederOeffnen({{ $a->id }})">
-                                Wieder öffnen
-                            </button>
-                        @else
-                            <button type="button" class="btn btn-outline-primary btn-sm" wire:click="erledigt({{ $a->id }})">
-                                <i class="bi bi-check-lg"></i> Erledigt
-                            </button>
-                        @endif
-                        <button type="button" class="btn btn-outline-danger btn-sm ms-auto" title="Löschen"
-                                wire:click="loeschen({{ $a->id }})"
-                                wire:confirm="{{ $a->gebaeude_id ? 'Diese Anfrage endgültig löschen? Foto und Log-Eintrag bleiben beim Gebäude.' : 'Diese Anfrage samt Foto endgültig löschen?' }}">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                    </div>
-                </div>
-            </div>
-        @empty
-            <div class="col-12">
-                <div class="alert alert-light border mb-0">
-                    {{ $anfrage !== '' ? 'Diese Anfrage gibt es nicht mehr.' : (['offen' => 'Keine offenen Anfragen.', 'termine' => 'Keine Termine eingetragen.'][$status] ?? 'Noch keine erledigten Anfragen.') }}
-                </div>
-            </div>
-        @endforelse
-    </div>
+    public function neu(): void
+    {
+        $this->bearbeiteId = null;
+        $this->gebaeudeAusFormular(null);
+        $this->form = [
+            'art' => 'reinigung', 'name' => '', 'telefon' => '', 'strasse' => '', 'ort' => '', 'email' => '',
+            'modell' => '', 'seriennummer' => '', 'nachricht' => '', 'dringend' => false, 'sprache' => 'de',
+            'termin_datum' => '', 'termin_von' => '09:00', 'termin_bis' => '12:00',
+        ];
+        $this->formularZeigen();
+    }
 
-    <div class="mt-3">{{ $anfragen->links() }}</div>
-</div>
+    private function neuFuerGebaeude(Gebaeude $g): void
+    {
+        $this->neu();
+        $this->gebaeudeAusFormular($g);
+        $this->form = array_merge($this->form, $this->kundendaten($g));
+        $this->formHinweis = $this->schonTermin([$g->id])[$g->id] ?? null;
+    }
+
+    private function neuFuerMehrere($gebaeude): void
+    {
+        $this->neu();
+        $hinweise = $this->schonTermin($gebaeude->pluck('id')->all());
+        foreach ($gebaeude as $g) {
+            $this->formMehrere[] = [
+                'id'      => $g->id,
+                'text'    => trim("{$g->codex} {$g->gebaeude_name}") . ', ' . $g->adresse_kurz,
+                'hinweis' => $hinweise[$g->id] ?? null,
+            ];
+        }
+    }
+
+    /** Ein Gebäude aus der Mehrfachauswahl nehmen */
+    public function ausAuswahl(int $gebaeudeId): void
+    {
+        $this->formMehrere = array_values(array_filter($this->formMehrere, fn ($m) => $m['id'] !== $gebaeudeId));
+        if (! $this->formMehrere) {
+            $this->formularSchliessen();
+        }
+    }
+
+    /** Doppelte Termine vermeiden: Hinweis je Gebäude, das schon einen offenen Termin hat */
+    private function schonTermin(array $ids): array
+    {
+        $hinweise = [];
+        foreach (Terminanfrage::mitTermin()->whereIn('gebaeude_id', $ids)->orderByDesc('termin_datum')->get() as $t) {
+            $hinweise[$t->gebaeude_id] = "Hat schon einen Termin: {$t->termin_text}";
+        }
+        return $hinweise;
+    }
+
+    /** Name, Telefon, Adresse und E-Mail für das Terminformular */
+    private function kundendaten(Gebaeude $g): array
+    {
+        // Kontaktdaten vom Gebäude, sonst von der Postadresse oder dem Rechnungsempfänger
+        $quellen = array_filter([$g, $g->postadresse, $g->rechnungsempfaenger]);
+        $erste = function (string ...$felder) use ($quellen): string {
+            foreach ($quellen as $quelle) {
+                foreach ($felder as $feld) {
+                    if (trim((string) $quelle->{$feld}) !== '') {
+                        return trim((string) $quelle->{$feld});
+                    }
+                }
+            }
+            return '';
+        };
+
+        $strasse = trim("{$g->strasse} {$g->hausnummer}") . ($g->intern ? ", int. {$g->intern}" : '');
+        return [
+            'name'    => mb_substr($g->gebaeude_name ?: ($g->postadresse?->name ?: (string) $g->codex), 0, 100),
+            'telefon' => mb_substr($erste('handy', 'telefon'), 0, 40),
+            'email'   => mb_substr($erste('email'), 0, 150),
+            'strasse' => mb_substr($strasse, 0, 120),
+            'ort'     => mb_substr((string) $g->wohnort, 0, 80),
+        ];
+    }
+
+    private function gebaeudeAusFormular(?Gebaeude $g): void
+    {
+        $this->formGebaeudeId = $g?->id;
+        $this->formGebaeudeText = $g ? trim("{$g->codex} {$g->gebaeude_name}") : '';
+        $this->formHinweis = null;
+        $this->formMehrere = [];
+    }
+
+    public function bearbeiten(int $id): void
+    {
+        $a = Terminanfrage::with('gebaeude')->findOrFail($id);
+        $this->bearbeiteId = $a->id;
+        $this->gebaeudeAusFormular($a->gebaeude);
+        $this->form = array_map(fn ($wert) => $wert ?? '', $a->only([
+            'art', 'name', 'telefon', 'strasse', 'ort', 'email', 'modell', 'seriennummer', 'nachricht', 'dringend', 'sprache',
+        ])) + [
+            // Noch kein Termin: Vorschlag als Vorgabe für die Uhrzeit, Datum bleibt leer
+            'termin_datum' => $a->termin_datum?->format('Y-m-d') ?? '',
+            'termin_von'   => $a->termin_von ?? $a->vorschlag_von ?? '09:00',
+            'termin_bis'   => $a->termin_bis ?? $a->vorschlag_bis ?? '12:00',
+        ];
+        $this->formularZeigen();
+    }
+
+    private function formularZeigen(): void
+    {
+        $this->resetErrorBag();
+        $this->fehler = null;
+        $this->meldung = null;
+        $this->formularOffen = true;
+    }
+
+    public function formularSchliessen(): void
+    {
+        $this->formularOffen = false;
+        $this->bearbeiteId = null;
+        $this->gebaeudeAusFormular(null);
+        // ?gebaeude=… aus der Adresse nehmen, sonst öffnet Neuladen das Formular wieder
+        $this->js("const u = new URL(location); if (u.searchParams.has('gebaeude')) { u.searchParams.delete('gebaeude'); history.replaceState(history.state, '', u); }");
+        $this->resetErrorBag();
+    }
+
+    public function speichern(TerminanfrageZuordnung $zuordnung): void
+    {
+        if ($this->formMehrere) {
+            $this->mehrereSpeichern();
+            return;
+        }
+
+        $daten = $this->validate([
+            'form.art'          => 'required|in:reinigung,pellet,anderes',
+            'form.name'         => 'required|string|max:100',
+            // Bei verknüpftem Gebäude geht es auch ohne Nummer
+            'form.telefon'      => [$this->formGebaeudeId ? 'nullable' : 'required', 'string', 'max:40', 'regex:/\d.*\d.*\d.*\d.*\d.*\d/'],
+            'form.strasse'      => 'nullable|string|max:120',
+            'form.ort'          => 'nullable|string|max:80',
+            'form.email'        => 'nullable|email|max:150',
+            'form.modell'       => 'nullable|string|max:100',
+            'form.seriennummer' => 'nullable|string|max:60',
+            'form.nachricht'    => 'nullable|string|max:3000',
+            'form.dringend'     => 'boolean',
+            'form.sprache'      => 'required|in:de,it',
+            'form.termin_datum' => 'nullable|date_format:Y-m-d',
+            'form.termin_von'   => 'exclude_without:form.termin_datum|required|date_format:H:i',
+            'form.termin_bis'   => 'exclude_without:form.termin_datum|required|date_format:H:i|after:form.termin_von',
+        ], [
+            'form.name.required'       => 'Bitte den Namen eintragen.',
+            'form.telefon.*'           => 'Bitte eine gültige Telefonnummer eintragen.',
+            'form.email.email'         => 'Diese E-Mail-Adresse stimmt nicht.',
+            'form.termin_datum.*'      => 'Dieses Datum stimmt nicht.',
+            'form.termin_von.*'        => 'Bitte die Uhrzeit eintragen.',
+            'form.termin_bis.after'    => '„Bis“ muss nach „Von“ liegen.',
+            'form.termin_bis.*'        => 'Bitte die Uhrzeit eintragen.',
+        ])['form'];
+
+        // Telefon, Straße und Ort dürfen in der Tabelle nicht NULL sein, der Rest schon
+        foreach ($daten as $feld => $wert) {
+            $daten[$feld] = is_string($wert) ? trim($wert) : $wert;
+            if (in_array($feld, ['telefon', 'strasse', 'ort'], true)) {
+                $daten[$feld] = (string) $daten[$feld];
+            } elseif ($daten[$feld] === '') {
+                $daten[$feld] = null;
+            }
+        }
+        if (empty($daten['termin_datum'])) {
+            $daten['termin_datum'] = $daten['termin_von'] = $daten['termin_bis'] = null;
+        }
+
+        $this->versuche(function () use ($daten, $zuordnung) {
+            $anfrage = $this->bearbeiteId
+                ? Terminanfrage::with('gebaeude')->findOrFail($this->bearbeiteId)
+                : new Terminanfrage(['rueckruf' => 'egal', 'gebaeude_id' => $this->formGebaeudeId]);
+            DB::transaction(fn () => $this->terminSpeichern($anfrage, $daten));
+            $zuordnung->vergessen($anfrage->id);   // Name oder Nummer geändert: neu suchen
+
+            $this->meldung = ($this->bearbeiteId ? 'Änderungen gespeichert' : 'Eingetragen') . ": {$anfrage->name}"
+                . ($anfrage->termin_text ? ", {$anfrage->termin_text}" : '');
+
+            // Dorthin wechseln, wo der Eintrag jetzt steht
+            if ($this->anfrage === '') {
+                $this->status = $anfrage->erledigt_at ? 'erledigt' : ($anfrage->termin_datum ? 'termine' : 'offen');
+                $this->resetPage();
+            }
+        });
+
+        if (! $this->fehler) {
+            $this->formularSchliessen();
+        }
+    }
+
+    /** Derselbe Termin für alle ausgewählten Gebäude: ein Eintrag je Gebäude, alles oder nichts */
+    private function mehrereSpeichern(): void
+    {
+        $daten = $this->validate([
+            'form.art'          => 'required|in:reinigung,pellet,anderes',
+            'form.nachricht'    => 'nullable|string|max:3000',
+            'form.dringend'     => 'boolean',
+            'form.termin_datum' => 'required|date_format:Y-m-d',
+            'form.termin_von'   => 'required|date_format:H:i',
+            'form.termin_bis'   => 'required|date_format:H:i|after:form.termin_von',
+        ], [
+            'form.termin_datum.*'   => 'Bitte ein Datum wählen.',
+            'form.termin_von.*'     => 'Bitte die Uhrzeit eintragen.',
+            'form.termin_bis.after' => '„Bis“ muss nach „Von“ liegen.',
+            'form.termin_bis.*'     => 'Bitte die Uhrzeit eintragen.',
+        ])['form'];
+        $daten['nachricht'] = trim((string) ($daten['nachricht'] ?? '')) ?: null;
+
+        $this->versuche(function () use ($daten) {
+            $gebaeude = $this->holeGebaeude(array_column($this->formMehrere, 'id'));
+
+            DB::transaction(function () use ($gebaeude, $daten) {
+                foreach ($gebaeude as $g) {
+                    $kunde = $this->kundendaten($g);
+                    $kunde['email'] = $kunde['email'] ?: null;
+                    $anfrage = new Terminanfrage(['rueckruf' => 'egal', 'sprache' => 'de', 'gebaeude_id' => $g->id]);
+                    $this->terminSpeichern($anfrage, $kunde + $daten);
+                }
+            });
+
+            $this->meldung = count($gebaeude) . ' Termine eingetragen: '
+                . Carbon::parse($daten['termin_datum'])->format('d.m.Y') . ", {$daten['termin_von']} - {$daten['termin_bis']}";
+            $this->anfrage = '';
+            $this->status = 'termine';
+            $this->resetPage();
+        });
+
+        if (! $this->fehler) {
+            $this->formularSchliessen();
+        }
+    }
+
+    /** Kunde hat den Vorschlag angenommen: Vorschlag wird zum festen Termin */
+    public function zusagen(int $id): void
+    {
+        $this->versuche(function () use ($id) {
+            $a = Terminanfrage::with('gebaeude')->findOrFail($id);
+            if (! $a->vorschlag_datum) {
+                return;
+            }
+            DB::transaction(fn () => $this->terminSpeichern($a, [
+                'termin_datum' => $a->vorschlag_datum,
+                'termin_von'   => $a->vorschlag_von,
+                'termin_bis'   => $a->vorschlag_bis,
+            ]));
+            $this->meldung = "Termin steht: {$a->name}, {$a->termin_text}. Du findest ihn jetzt unter „Termine“.";
+        });
+    }
+
+    /** Termin in 15-Minuten-Schritten früher (-) oder später (+), die Dauer bleibt gleich */
+    public function verschieben(int $id, int $minuten): void
+    {
+        if ($minuten === 0 || $minuten % 15 !== 0) {
+            return;
+        }
+
+        $this->meldung = null;
+        $this->versuche(function () use ($id, $minuten) {
+            $a = Terminanfrage::with('gebaeude')->findOrFail($id);
+            if (! $a->termin_datum || $a->erledigt_at) {
+                return;
+            }
+
+            $neu = [];
+            foreach (['termin_von', 'termin_bis'] as $feld) {
+                [$stunde, $minute] = array_map('intval', explode(':', $a->{$feld}));
+                $zeit = $stunde * 60 + $minute + $minuten;
+                if ($zeit < 0 || $zeit >= 24 * 60) {
+                    return;   // bleibt am selben Tag
+                }
+                $neu[$feld] = sprintf('%02d:%02d', intdiv($zeit, 60), $zeit % 60);
+            }
+            DB::transaction(fn () => $this->terminSpeichern($a, $neu));
+        });
+    }
+
+    /** Speichert und vermerkt beim verknüpften Gebäude, wenn sich der Termin geändert hat */
+    private function terminSpeichern(Terminanfrage $anfrage, array $daten): void
+    {
+        $vorher = $anfrage->termin_text;
+        $vorherDatum = $anfrage->termin_datum?->toDateString();
+        $anfrage->fill($daten);
+        $nachher = $anfrage->termin_text;
+        if ($vorher !== $nachher) {
+            // Der alte Vorschlag ist damit hinfällig
+            $anfrage->fill(array_fill_keys(['vorschlag_datum', 'vorschlag_von', 'vorschlag_bis', 'vorschlag_weg', 'vorschlag_am'], null));
+        }
+        $anfrage->save();
+
+        if ($vorher !== $nachher) {
+            $anfrage->gebaeude?->notizHinzufuegen(match (true) {
+                $nachher === null => "Termin abgesagt: {$vorher}",
+                $vorher === null  => "Termin vereinbart: {$nachher}",
+                default           => "Termin verschoben: {$vorher} → {$nachher}",
+            });
+            $this->reinigungAnkuendigen($anfrage, $vorherDatum);
+        }
+    }
+
+    /** Reinigungsplanung mitziehen: Termin vereinbart = "Angekündigt", abgesagt = wieder "Offen" */
+    private function reinigungAnkuendigen(Terminanfrage $anfrage, ?string $vorherDatum): void
+    {
+        $g = $anfrage->gebaeude;
+        if (! $g || $anfrage->art !== 'reinigung' || ! $g->faellig) {
+            return;
+        }
+
+        if ($anfrage->termin_datum) {
+            $g->update(['angekuendigt_fuer' => $anfrage->termin_datum->toDateString(), 'angekuendigt_am' => now()]);
+        } elseif ($vorherDatum && $g->angekuendigt_fuer?->toDateString() === $vorherDatum) {
+            $g->update(['angekuendigt_fuer' => null, 'angekuendigt_am' => null]);
+        }
+    }
+
+    // ── Gebäude zuordnen ───────────────────────────────────────────
+
+    public function verknuepfen(int $id, int $gebaeudeId, TerminanfrageZuordnung $zuordnung): void
+    {
+        $this->versuche(fn () => $zuordnung->verknuepfen(
+            Terminanfrage::findOrFail($id),
+            Gebaeude::findOrFail($gebaeudeId)
+        ));
+        $this->sucheSchliessen();
+    }
+
+    public function loesen(int $id, TerminanfrageZuordnung $zuordnung): void
+    {
+        $this->versuche(fn () => $zuordnung->loesen(Terminanfrage::findOrFail($id)));
+    }
+
+    public function kontaktUebernehmen(int $id, TerminanfrageZuordnung $zuordnung): void
+    {
+        $this->versuche(fn () => $zuordnung->kontaktUebernehmen(Terminanfrage::with('gebaeude')->findOrFail($id)));
+    }
+
+    public function neuSuchen(int $id, TerminanfrageZuordnung $zuordnung): void
+    {
+        $zuordnung->vergessen($id);
+    }
+
+    public function sucheOeffnen(int $id): void
+    {
+        $this->sucheFuer = $id;
+        $this->suchtext = '';
+    }
+
+    public function sucheSchliessen(): void
+    {
+        $this->sucheFuer = null;
+        $this->suchtext = '';
+    }
+
+    private function versuche(callable $aktion): void
+    {
+        $this->fehler = null;
+        try {
+            $aktion();
+        } catch (\Throwable $e) {
+            report($e);
+            $this->fehler = 'Das hat nicht geklappt, es wurde nichts geändert. Details stehen im Laravel-Log.';
+        }
+    }
+
+    // ── Termin vorschlagen ─────────────────────────────────────────
+
+    /** Merkt sich, welcher Termin dem Kunden per SMS oder WhatsApp vorgeschlagen wurde */
+    public function vorschlagMerken(int $id, string $datum, string $von, string $bis, string $weg): void
+    {
+        $uhrzeit = '/^([01]\d|2[0-3]):[0-5]\d$/';
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum) || ! preg_match($uhrzeit, $von) || ! preg_match($uhrzeit, $bis)
+            || ! in_array($weg, ['sms', 'whatsapp'], true)) {
+            $this->fehler = 'Der Terminvorschlag wurde nicht gespeichert: Datum oder Uhrzeit fehlt.';
+            return;
+        }
+
+        $this->versuche(function () use ($id, $datum, $von, $bis, $weg) {
+            $anfrage = Terminanfrage::with('gebaeude')->findOrFail($id);
+            $anfrage->fill([
+                'vorschlag_datum' => Carbon::parse($datum),
+                'vorschlag_von'   => $von,
+                'vorschlag_bis'   => $bis,
+                'vorschlag_weg'   => $weg,
+            ]);
+            $neu = $anfrage->isDirty();   // zweimal derselbe Vorschlag: nur ein Vermerk
+            $anfrage->vorschlag_am = now();
+            $anfrage->save();
+
+            if ($neu) {
+                $anfrage->gebaeude?->notizHinzufuegen(
+                    "Termin vorgeschlagen: {$anfrage->vorschlag_text}, per " . ($weg === 'sms' ? 'SMS' : 'WhatsApp') . " an {$anfrage->name}"
+                );
+            }
+        });
+    }
+
+    // ── Anzeige ────────────────────────────────────────────────────
+
+    public function render(TerminanfrageZuordnung $zuordnung)
+    {
+        $abfrage = match (true) {
+            $this->anfrage !== ''        => Terminanfrage::whereKey((int) $this->anfrage),
+            $this->status === 'termine'  => Terminanfrage::mitTermin()->orderBy('termin_datum')->orderBy('termin_von')->orderBy('id'),
+            $this->status === 'erledigt' => Terminanfrage::whereNotNull('erledigt_at')->orderByDesc('erledigt_at'),
+            default                      => Terminanfrage::offen()->orderByDesc('dringend')->orderBy('created_at'),
+        };
+
+        $anfragen = $abfrage->with(['gebaeude', 'dokument'])->paginate(20);
+
+        // Vorschläge nur für offene Anfragen ohne Gebäude
+        $vorschlaege = [];
+        foreach ($anfragen as $anfrage) {
+            if (! $anfrage->gebaeude && ! $anfrage->erledigt_at) {
+                $vorschlaege[$anfrage->id] = $zuordnung->vorschlaege($anfrage);
+            }
+        }
+        $ids = collect($vorschlaege)->flatMap(fn ($v) => array_column($v['treffer'], 'id'))->unique();
+
+        return view('livewire.terminanfragen.terminanfragen-liste', [
+            'anfragen'         => $anfragen,
+            'anzahlOffen'      => Terminanfrage::offen()->count(),
+            'anzahlTermine'    => Terminanfrage::mitTermin()->count(),
+            'vorschlaege'      => $vorschlaege,
+            'gebaeude'         => $ids->isEmpty() ? collect() : Gebaeude::findMany($ids)->keyBy('id'),
+            'suchergebnisse'   => $this->sucheGebaeude(),
+            'vorlagen'         => Textvorschlag::aktiv()
+                ->whereIn('kategorie', ['termin_vorschlag', 'reinigung_nachricht'])
+                ->orderByDesc('kategorie')->orderBy('titel')->get(),
+            'standardText'     => self::VORSCHLAG_TEXT,
+            'naechsterTag'     => now('Europe/Rome')->addWeekday()->format('Y-m-d'),
+        ]);
+    }
+
+    private function sucheGebaeude()
+    {
+        $worte = preg_split('/\s+/', trim($this->suchtext), -1, PREG_SPLIT_NO_EMPTY);
+        if (! $this->sucheFuer || mb_strlen(trim($this->suchtext)) < 2) {
+            return collect();
+        }
+
+        $abfrage = Gebaeude::query();
+        foreach (array_slice($worte, 0, 5) as $wort) {
+            $like = '%' . addcslashes($wort, '%_\\') . '%';
+            $abfrage->where(fn ($q) => $q
+                ->where('codex', 'like', $like)
+                ->orWhere('gebaeude_name', 'like', $like)
+                ->orWhere('strasse', 'like', $like)
+                ->orWhere('hausnummer', 'like', $like)
+                ->orWhere('wohnort', 'like', $like));
+        }
+
+        return $abfrage->sortByAddress()->limit(10)->get();
+    }
+}
