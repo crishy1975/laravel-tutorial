@@ -88,15 +88,33 @@
                                     @endforeach
                                 </select>
                             </div>
-                            @if (! $formMehrere)
                             <div class="col-12 col-sm-5">
                                 <label class="form-label small mb-1" for="f-sprache">Sprache des Kunden</label>
-                                <select id="f-sprache" class="form-select" wire:model="form.sprache">
+                                <select id="f-sprache" class="form-select" wire:model.live="form.sprache">
                                     <option value="de">Deutsch</option>
                                     <option value="it">Italienisch</option>
                                 </select>
                             </div>
 
+                            {{-- Vorlage: steht danach bei „Termin vorschlagen“ schon drin --}}
+                            <div class="col-12" wire:key="f-vorlage-feld">
+                                @php
+                                    $gewaehlt = $vorlagen->firstWhere('id', (int) ($form['vorlage_id'] ?? 0));
+                                    $vorschau = strtr($gewaehlt?->text ?? ($standardText[$form['sprache'] ?? 'de'] ?? $standardText['de']), [
+                                        '{'.'{NAME}'.'}' => '[Name]', '{'.'{DATUM}'.'}' => '[Datum]', '{'.'{VON}'.'}' => '[Von]', '{'.'{BIS}'.'}' => '[Bis]', '{'.'{ZEIT}'.'}' => '[Von - Bis]',
+                                    ]);
+                                @endphp
+                                <label class="form-label small mb-1" for="f-vorlage">Vorlage für SMS / WhatsApp</label>
+                                <select id="f-vorlage" class="form-select" wire:model.live="form.vorlage_id">
+                                    <option value="">Standardtext ({{ ($form['sprache'] ?? 'de') === 'it' ? 'Italienisch' : 'Deutsch' }})</option>
+                                    @foreach ($vorlagen as $vorlage)
+                                        <option value="{{ $vorlage->id }}">{{ $vorlage->anzeige_name }}</option>
+                                    @endforeach
+                                </select>
+                                <div class="bg-light text-dark rounded p-2 mt-1 small" style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ $vorschau }}</div>
+                            </div>
+
+                            @if (! $formMehrere)
                             <div class="col-12 col-sm-6">
                                 <label class="form-label small mb-1" for="f-name">Name *</label>
                                 <input type="text" id="f-name" class="form-control @error('form.name') is-invalid @enderror" maxlength="100" wire:model="form.name">
@@ -261,12 +279,13 @@
                             <div class="mt-3" wire:ignore wire:key="vorschlag-{{ $a->id }}-{{ $a->updated_at?->timestamp }}"
                                  data-id="{{ $a->id }}" data-name="{{ $a->name }}" data-nummer="{{ $a->telefon_international }}"
                                  data-datum="{{ $vorgaben[$a->id]['datum'] }}" data-von="{{ $vorgaben[$a->id]['von'] }}" data-bis="{{ $vorgaben[$a->id]['bis'] }}" data-text="{{ $standardText[$a->sprache] ?? $standardText['de'] }}"
+                                 data-start="{{ $vorlagen->firstWhere('id', $a->vorlage_id)?->text ?? $standardText[$a->sprache] ?? $standardText['de'] }}"
                                  x-data="{
                                      offen: false,
                                      datum: $el.dataset.datum,
                                      von: $el.dataset.von,
                                      bis: $el.dataset.bis,
-                                     text: $el.dataset.text,
+                                     text: $el.dataset.start,
                                      get nachricht() {
                                          const [j, m, t] = this.datum.split('-');
                                          const werte = {
@@ -320,7 +339,7 @@
                                             x-on:change="text = $event.target.value || $root.dataset.text">
                                         <option value="">Standardtext ({{ $a->sprache === 'it' ? 'Italienisch' : 'Deutsch' }})</option>
                                         @foreach ($vorlagen as $vorlage)
-                                            <option value="{{ $vorlage->text }}">{{ $vorlage->anzeige_name }}</option>
+                                            <option value="{{ $vorlage->text }}" @selected($vorlage->id === $a->vorlage_id)>{{ $vorlage->anzeige_name }}</option>
                                         @endforeach
                                     </select>
 

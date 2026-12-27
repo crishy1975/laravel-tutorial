@@ -117,7 +117,7 @@ class TerminanfragenListe extends Component
         $this->gebaeudeAusFormular(null);
         $this->form = [
             'art' => 'reinigung', 'name' => '', 'telefon' => '', 'strasse' => '', 'ort' => '', 'email' => '',
-            'modell' => '', 'seriennummer' => '', 'nachricht' => '', 'dringend' => false, 'sprache' => 'de',
+            'modell' => '', 'seriennummer' => '', 'nachricht' => '', 'dringend' => false, 'sprache' => 'de', 'vorlage_id' => '',
             'termin_datum' => '', 'termin_von' => self::VON, 'termin_bis' => self::BIS,
         ];
         $this->formularZeigen();
@@ -203,7 +203,7 @@ class TerminanfragenListe extends Component
         $this->bearbeiteId = $a->id;
         $this->gebaeudeAusFormular($a->gebaeude);
         $this->form = array_map(fn ($wert) => $wert ?? '', $a->only([
-            'art', 'name', 'telefon', 'strasse', 'ort', 'email', 'modell', 'seriennummer', 'nachricht', 'dringend', 'sprache',
+            'art', 'name', 'telefon', 'strasse', 'ort', 'email', 'modell', 'seriennummer', 'nachricht', 'dringend', 'sprache', 'vorlage_id',
         ])) + [
             // Noch kein Termin: Vorschlag als Vorgabe für die Uhrzeit, Datum bleibt leer
             'termin_datum' => $a->termin_datum?->format('Y-m-d') ?? '',
@@ -251,6 +251,7 @@ class TerminanfragenListe extends Component
             'form.nachricht'    => 'nullable|string|max:3000',
             'form.dringend'     => 'boolean',
             'form.sprache'      => 'required|in:de,it',
+            'form.vorlage_id'   => 'nullable|integer',
             'form.termin_datum' => 'nullable|date_format:Y-m-d',
             'form.termin_von'   => 'exclude_without:form.termin_datum|required|date_format:H:i',
             'form.termin_bis'   => 'exclude_without:form.termin_datum|required|date_format:H:i|after:form.termin_von',
@@ -306,6 +307,8 @@ class TerminanfragenListe extends Component
             'form.art'          => 'required|in:reinigung,pellet,anderes',
             'form.nachricht'    => 'nullable|string|max:3000',
             'form.dringend'     => 'boolean',
+            'form.sprache'      => 'required|in:de,it',
+            'form.vorlage_id'   => 'nullable|integer',
             'form.termin_datum' => 'required|date_format:Y-m-d',
             'form.termin_von'   => 'required|date_format:H:i',
             'form.termin_bis'   => 'required|date_format:H:i|after:form.termin_von',
@@ -316,6 +319,7 @@ class TerminanfragenListe extends Component
             'form.termin_bis.*'     => 'Bitte die Uhrzeit eintragen.',
         ])['form'];
         $daten['nachricht'] = trim((string) ($daten['nachricht'] ?? '')) ?: null;
+        $daten['vorlage_id'] = ($daten['vorlage_id'] ?? null) ?: null;
 
         $this->versuche(function () use ($daten) {
             $gebaeude = $this->holeGebaeude(array_column($this->formMehrere, 'id'));
@@ -324,7 +328,7 @@ class TerminanfragenListe extends Component
                 foreach ($gebaeude as $g) {
                     $kunde = $this->kundendaten($g);
                     $kunde['email'] = $kunde['email'] ?: null;
-                    $anfrage = new Terminanfrage(['rueckruf' => 'egal', 'sprache' => 'de', 'gebaeude_id' => $g->id]);
+                    $anfrage = new Terminanfrage(['rueckruf' => 'egal', 'gebaeude_id' => $g->id]);
                     $this->terminSpeichern($anfrage, $kunde + $daten);
                 }
             });

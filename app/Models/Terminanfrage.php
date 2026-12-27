@@ -21,7 +21,7 @@ class Terminanfrage extends Model
     protected $fillable = [
         'art', 'name', 'telefon', 'strasse', 'ort', 'email', 'rueckruf',
         'modell', 'seriennummer', 'typenschild_unbekannt', 'foto',
-        'nachricht', 'dringend', 'sprache', 'erledigt_at',
+        'nachricht', 'dringend', 'sprache', 'vorlage_id', 'erledigt_at',
         'gebaeude_id', 'dokument_id', 'log_id',
         'vorschlag_datum', 'vorschlag_von', 'vorschlag_bis', 'vorschlag_weg', 'vorschlag_am',
         'termin_datum', 'termin_von', 'termin_bis', 'zugesagt_am', 'kalender_termin', 'kalender_am',
