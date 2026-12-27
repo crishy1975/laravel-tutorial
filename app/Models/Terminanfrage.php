@@ -89,6 +89,17 @@ class Terminanfrage extends Model
             : null;
     }
 
+    /** Wie der Termin vorgeschlagen wurde */
+    public function getVorschlagWegTextAttribute(): ?string
+    {
+        return match ($this->vorschlag_weg) {
+            'sms'      => 'SMS',
+            'whatsapp' => 'WhatsApp',
+            'telefon'  => 'telefonisch',
+            default    => null,
+        };
+    }
+
     /** Steht der Termin mit genau dieser Zeit im Google Kalender? */
     public function getImKalenderAttribute(): bool
     {

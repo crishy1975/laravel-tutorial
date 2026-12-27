@@ -498,12 +498,12 @@ class TerminanfragenListe extends Component
 
     // ── Termin vorschlagen ─────────────────────────────────────────
 
-    /** Merkt sich, welcher Termin dem Kunden per SMS oder WhatsApp vorgeschlagen wurde */
+    /** Merkt sich, welcher Termin dem Kunden per SMS, WhatsApp oder am Telefon vorgeschlagen wurde */
     public function vorschlagMerken(int $id, string $datum, string $von, string $bis, string $weg): void
     {
         $uhrzeit = '/^([01]\d|2[0-3]):[0-5]\d$/';
         if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum) || ! preg_match($uhrzeit, $von) || ! preg_match($uhrzeit, $bis)
-            || ! in_array($weg, ['sms', 'whatsapp'], true)) {
+            || ! in_array($weg, ['sms', 'whatsapp', 'telefon'], true)) {
             $this->fehler = 'Der Terminvorschlag wurde nicht gespeichert: Datum oder Uhrzeit fehlt.';
             return;
         }
@@ -523,7 +523,9 @@ class TerminanfragenListe extends Component
 
             if ($neu) {
                 $anfrage->gebaeude?->notizHinzufuegen(
-                    "Termin vorgeschlagen: {$anfrage->vorschlag_text}, per " . ($weg === 'sms' ? 'SMS' : 'WhatsApp') . " an {$anfrage->name}"
+                    "Termin vorgeschlagen: {$anfrage->vorschlag_text}, " . ($weg === 'telefon'
+                        ? "telefonisch mit {$anfrage->name}"
+                        : "per {$anfrage->vorschlag_weg_text} an {$anfrage->name}")
                 );
             }
         });

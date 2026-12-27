@@ -278,7 +278,8 @@
                                          };
                                          return this.text.replace(/\{\{(NAME|DATUM|VON|BIS|ZEIT)\}\}/g, (alles, feld) => werte[feld]);
                                      },
-                                     get bereit() { return this.datum && this.von && this.bis && this.von < this.bis && this.text.trim() !== ''; },
+                                     get zeitOk() { return this.datum && this.von && this.bis && this.von < this.bis; },
+                                     get bereit() { return this.zeitOk && this.text.trim() !== ''; },
                                      get sms() {
                                          const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
                                          return 'sms:+' + this.$root.dataset.nummer + (ios ? '&' : '?') + 'body=' + encodeURIComponent(this.nachricht);
@@ -294,7 +295,7 @@
                                     <i class="bi bi-calendar-plus"></i> Termin vorschlagen
                                 </button>
                                 @if ($a->vorschlag_am)
-                                    <span class="small text-muted ms-1">{{ $wann($a->vorschlag_am) }}, {{ $a->vorschlag_weg === 'sms' ? 'SMS' : 'WhatsApp' }}</span>
+                                    <span class="small text-muted ms-1">{{ $wann($a->vorschlag_am) }}{{ $a->vorschlag_weg_text ? ', ' . $a->vorschlag_weg_text : '' }}</span>
                                 @endif
 
                                 <div class="border rounded p-2 mt-2" x-show="offen" x-cloak style="display: none;">
@@ -333,14 +334,18 @@
                                     @endif
                                     <div class="small text-danger mb-2" x-show="! bereit">Bitte Datum, Uhrzeit (Von vor Bis) und Text prüfen.</div>
 
-                                    <div x-show="bereit">
-                                      <div class="d-flex gap-2">
-                                        <a class="btn btn-outline-primary btn-sm" x-bind:href="sms" x-on:click="gesendet('sms')">
+                                    <div x-show="zeitOk">
+                                      <div class="d-flex flex-wrap gap-2">
+                                        <a class="btn btn-outline-primary btn-sm" x-show="bereit" x-bind:href="sms" x-on:click="gesendet('sms')">
                                             <i class="bi bi-chat-dots"></i> SMS
                                         </a>
-                                        <a class="btn btn-success btn-sm" target="_blank" rel="noopener" x-bind:href="whatsapp" x-on:click="gesendet('whatsapp')">
+                                        <a class="btn btn-success btn-sm" x-show="bereit" target="_blank" rel="noopener" x-bind:href="whatsapp" x-on:click="gesendet('whatsapp')">
                                             <i class="bi bi-whatsapp"></i> WhatsApp
                                         </a>
+                                        {{-- Ruft nicht an, hält nur fest: Termin am Telefon vorgeschlagen (braucht keinen Text) --}}
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" x-on:click="gesendet('telefon')">
+                                            <i class="bi bi-telephone"></i> Telefonisch
+                                        </button>
                                         <a class="btn btn-link btn-sm ms-auto" href="{{ route('textvorschlaege.index') }}" target="_blank">Vorlagen verwalten</a>
                                       </div>
                                     </div>
