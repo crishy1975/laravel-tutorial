@@ -69,7 +69,8 @@
                             </div>
                             <div class="col-6 col-sm-3">
                                 <label class="form-label small mb-1" for="f-von">Von</label>
-                                <input type="time" id="f-von" class="form-control @error('form.termin_von') is-invalid @enderror" wire:model="form.termin_von">
+                                <input type="time" id="f-von" class="form-control @error('form.termin_von') is-invalid @enderror" wire:model="form.termin_von"
+                                       x-on:change="const [h, m] = ($event.target.value || '').split(':').map(Number); const e = Math.min(h * 60 + m + 60, 1439); if (e >= 0) $wire.set('form.termin_bis', String(Math.floor(e / 60)).padStart(2, '0') + ':' + String(e % 60).padStart(2, '0'), false)">
                                 @error('form.termin_von') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             </div>
                             <div class="col-6 col-sm-3">
@@ -264,12 +265,12 @@
                         @if (! $a->erledigt_at && $a->telefon)
                             <div class="mt-3" wire:ignore wire:key="vorschlag-{{ $a->id }}-{{ $a->updated_at?->timestamp }}"
                                  data-id="{{ $a->id }}" data-name="{{ $a->name }}" data-nummer="{{ $a->telefon_international }}"
-                                 data-datum="{{ $naechsterTag }}" data-text="{{ $standardText[$a->sprache] ?? $standardText['de'] }}"
+                                 data-datum="{{ $vorgaben[$a->id]['datum'] }}" data-von="{{ $vorgaben[$a->id]['von'] }}" data-bis="{{ $vorgaben[$a->id]['bis'] }}" data-text="{{ $standardText[$a->sprache] ?? $standardText['de'] }}"
                                  x-data="{
                                      offen: false,
                                      datum: $el.dataset.datum,
-                                     von: '09:00',
-                                     bis: '12:00',
+                                     von: $el.dataset.von,
+                                     bis: $el.dataset.bis,
                                      text: $el.dataset.text,
                                      get nachricht() {
                                          const [j, m, t] = this.datum.split('-');
@@ -305,7 +306,9 @@
                                         </div>
                                         <div class="col-6 col-sm">
                                             <label class="form-label small mb-1">Von</label>
-                                            <input type="time" class="form-control form-control-sm" x-model="von">
+                                            {{-- Von geändert: Bis = eine Stunde später --}}
+                                            <input type="time" class="form-control form-control-sm" x-model="von"
+                                                   x-on:change="const [h, m] = ($event.target.value || '').split(':').map(Number); const e = Math.min(h * 60 + m + 60, 1439); if (e >= 0) bis = String(Math.floor(e / 60)).padStart(2, '0') + ':' + String(e % 60).padStart(2, '0')">
                                         </div>
                                         <div class="col-6 col-sm">
                                             <label class="form-label small mb-1">Bis</label>

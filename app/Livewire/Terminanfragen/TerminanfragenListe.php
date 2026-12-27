@@ -27,6 +27,10 @@ class TerminanfragenListe extends Component
         'it' => "Buongiorno {{NAME}}, qui lo spazzacamino Resch. Possiamo venire da voi il {{DATUM}} tra le {{VON}} e le {{BIS}}. Va bene? Vi preghiamo di rispondere brevemente a questo messaggio. Grazie, Resch S.r.l.",
     ];
 
+    /** Vorgabe für neue Termine und Vorschläge: ab 7:30, Dauer 1 Stunde */
+    private const VON = '07:30';
+    private const BIS = '08:30';
+
     protected string $paginationTheme = 'bootstrap';
 
     #[Url]
@@ -114,7 +118,7 @@ class TerminanfragenListe extends Component
         $this->form = [
             'art' => 'reinigung', 'name' => '', 'telefon' => '', 'strasse' => '', 'ort' => '', 'email' => '',
             'modell' => '', 'seriennummer' => '', 'nachricht' => '', 'dringend' => false, 'sprache' => 'de',
-            'termin_datum' => '', 'termin_von' => '09:00', 'termin_bis' => '12:00',
+            'termin_datum' => '', 'termin_von' => self::VON, 'termin_bis' => self::BIS,
         ];
         $this->formularZeigen();
     }
@@ -203,8 +207,8 @@ class TerminanfragenListe extends Component
         ])) + [
             // Noch kein Termin: Vorschlag als Vorgabe für die Uhrzeit, Datum bleibt leer
             'termin_datum' => $a->termin_datum?->format('Y-m-d') ?? '',
-            'termin_von'   => $a->termin_von ?? $a->vorschlag_von ?? '09:00',
-            'termin_bis'   => $a->termin_bis ?? $a->vorschlag_bis ?? '12:00',
+            'termin_von'   => $a->termin_von ?? $a->vorschlag_von ?? self::VON,
+            'termin_bis'   => $a->termin_bis ?? $a->vorschlag_bis ?? self::BIS,
         ];
         $this->formularZeigen();
     }
@@ -533,8 +537,23 @@ class TerminanfragenListe extends Component
                 ->whereIn('kategorie', ['termin_vorschlag', 'reinigung_nachricht'])
                 ->orderByDesc('kategorie')->orderBy('titel')->get(),
             'standardText'     => self::VORSCHLAG_TEXT,
-            'naechsterTag'     => now('Europe/Rome')->addWeekday()->format('Y-m-d'),
+            'vorgaben'         => $anfragen->getCollection()->mapWithKeys(fn ($a) => [$a->id => $this->vorgabe($a)])->all(),
         ]);
+    }
+
+    /** Womit „Termin vorschlagen“ beginnt: eingetragener Termin, sonst letzter Vorschlag, sonst nächster Werktag 7:30 */
+    private function vorgabe(Terminanfrage $a): array
+    {
+        $datum = $a->termin_datum ?? $a->vorschlag_datum;
+        $heute = now('Europe/Rome')->toDateString();
+
+        return [
+            'datum' => $datum && $datum->toDateString() >= $heute
+                ? $datum->toDateString()
+                : now('Europe/Rome')->addWeekday()->toDateString(),
+            'von'   => $a->termin_von ?? $a->vorschlag_von ?? self::VON,
+            'bis'   => $a->termin_bis ?? $a->vorschlag_bis ?? self::BIS,
+        ];
     }
 
     private function sucheGebaeude()
