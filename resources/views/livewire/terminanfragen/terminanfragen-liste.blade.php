@@ -249,28 +249,14 @@
                                 @endif
                             </div>
                         @endif
+                        @php $wann = fn ($zeit) => $zeit?->timezone('Europe/Rome')->format('d.m.Y H:i'); @endphp
                         @if ($a->vorschlag_text)
                             <div class="mt-3">
                                 <i class="bi bi-calendar-event text-primary"></i> Vorgeschlagen: <strong>{{ $a->vorschlag_text }}</strong>
-                                <div class="small text-muted">
-                                    per {{ $a->vorschlag_weg === 'sms' ? 'SMS' : 'WhatsApp' }} am {{ $a->vorschlag_am?->timezone('Europe/Rome')->format('d.m.Y H:i') }}
-                                </div>
-                                @if (! $a->erledigt_at)
-                                    <button type="button" class="btn btn-success btn-sm mt-1" wire:click="zusagen({{ $a->id }})">
-                                        <i class="bi bi-check2-circle"></i> Kunde hat zugesagt
-                                    </button>
-                                @endif
                             </div>
                         @endif
-                        {{-- Schon zugesagt: gleicher Knopf, durchsichtig und ohne Funktion --}}
-                        @if ($a->termin_text && $a->vorschlag_am && ! $a->vorschlag_datum)
-                            <div class="mt-3">
-                                <span class="btn btn-outline-success btn-sm" style="pointer-events: none;"><i class="bi bi-check2-circle"></i> Kunde hat zugesagt</span>
-                            </div>
-                        @endif
-                        @if ($a->termin_text && $a->kalender_termin && ! $a->im_kalender && ! $a->erledigt_at)
-                            <div class="mt-2 small text-danger"><i class="bi bi-exclamation-triangle"></i> Im Google Kalender steht noch: {{ $a->kalender_termin }}. Dort bitte ändern oder löschen.</div>
-                        @endif
+
+                        {{-- ══ DREI SCHRITTE: ausgefüllt = noch zu tun, durchsichtig = erledigt, daneben wann ══ --}}
                         @if (! $a->erledigt_at && $a->telefon)
                             <div class="mt-3" wire:ignore wire:key="vorschlag-{{ $a->id }}-{{ $a->updated_at?->timestamp }}"
                                  data-id="{{ $a->id }}" data-name="{{ $a->name }}" data-nummer="{{ $a->telefon_international }}"
@@ -307,6 +293,9 @@
                                 <button type="button" class="btn {{ $a->vorschlag_am ? 'btn-outline-primary' : 'btn-primary' }} btn-sm" x-on:click="offen = ! offen">
                                     <i class="bi bi-calendar-plus"></i> Termin vorschlagen
                                 </button>
+                                @if ($a->vorschlag_am)
+                                    <span class="small text-muted ms-1">{{ $wann($a->vorschlag_am) }}, {{ $a->vorschlag_weg === 'sms' ? 'SMS' : 'WhatsApp' }}</span>
+                                @endif
 
                                 <div class="border rounded p-2 mt-2" x-show="offen" x-cloak style="display: none;">
                                     <div class="row g-2 mb-2">
@@ -356,6 +345,40 @@
                                       </div>
                                     </div>
                                 </div>
+                            </div>
+                        @endif
+
+                        @if (! $a->erledigt_at)
+                            @if ($a->zugesagt_am)
+                                <div class="mt-2">
+                                    <span class="btn btn-outline-success btn-sm" style="pointer-events: none;"><i class="bi bi-check2-circle"></i> Kunde hat zugesagt</span>
+                                    <span class="small text-muted ms-1">{{ $wann($a->zugesagt_am) }}</span>
+                                </div>
+                            @elseif ($a->vorschlag_text || $a->termin_text)
+                                <div class="mt-2">
+                                    <button type="button" class="btn btn-success btn-sm" wire:click="zusagen({{ $a->id }})" wire:loading.attr="disabled">
+                                        <i class="bi bi-check2-circle"></i> Kunde hat zugesagt
+                                    </button>
+                                </div>
+                            @endif
+
+                            <div class="mt-2">
+                                <a href="{{ $a->google_kalender_link }}" target="_blank" rel="noopener" x-on:click="$wire.kalenderMerken({{ $a->id }})"
+                                   class="btn btn-sm {{ ! $a->termin_text ? 'btn-outline-secondary' : ($a->im_kalender ? 'btn-outline-primary' : 'btn-primary') }}">
+                                    <i class="bi {{ $a->im_kalender ? 'bi-check-lg' : 'bi-google' }}"></i> {{ $a->im_kalender ? 'Im Google Kalender' : 'In Google Kalender' }}
+                                </a>
+                                @if ($a->im_kalender && $a->kalender_am)
+                                    <span class="small text-muted ms-1">{{ $wann($a->kalender_am) }}</span>
+                                @endif
+                                @if ($a->termin_text && $a->kalender_termin && ! $a->im_kalender)
+                                    <div class="mt-1 small text-danger"><i class="bi bi-exclamation-triangle"></i> Im Google Kalender steht noch: {{ $a->kalender_termin }}. Dort bitte ändern oder löschen.</div>
+                                @endif
+                            </div>
+                        @elseif ($a->vorschlag_am || $a->zugesagt_am || $a->kalender_am)
+                            <div class="mt-2 small text-muted">
+                                @if ($a->vorschlag_am) <div>Vorgeschlagen: {{ $wann($a->vorschlag_am) }}</div> @endif
+                                @if ($a->zugesagt_am) <div>Zugesagt: {{ $wann($a->zugesagt_am) }}</div> @endif
+                                @if ($a->kalender_am) <div>In den Kalender: {{ $wann($a->kalender_am) }}</div> @endif
                             </div>
                         @endif
 
@@ -460,10 +483,6 @@
                         <button type="button" class="btn btn-outline-primary btn-sm" wire:click="bearbeiten({{ $a->id }})">
                             <i class="bi bi-pencil"></i> Bearbeiten
                         </button>
-                        <a href="{{ $a->google_kalender_link }}" target="_blank" rel="noopener" x-on:click="$wire.kalenderMerken({{ $a->id }})"
-                           class="btn btn-sm {{ ! $a->termin_text ? 'btn-outline-secondary' : ($a->im_kalender ? 'btn-outline-primary' : 'btn-primary') }}">
-                            <i class="bi {{ $a->im_kalender ? 'bi-check-lg' : 'bi-google' }}"></i> {{ $a->im_kalender ? 'Im Google Kalender' : 'In Google Kalender' }}
-                        </a>
                         @if ($a->erledigt_at)
                             <button type="button" class="btn btn-outline-secondary btn-sm" wire:click="wiederOeffnen({{ $a->id }})">
                                 Wieder öffnen

@@ -341,24 +341,27 @@ class TerminanfragenListe extends Component
         }
     }
 
-    /** Kunde hat den Vorschlag angenommen: Vorschlag wird zum festen Termin */
+    /** Kunde hat zugesagt: Vorschlag wird zum festen Termin, ein eingetragener Termin ist damit bestätigt */
     public function zusagen(int $id): void
     {
         $this->versuche(function () use ($id) {
             $a = Terminanfrage::with('gebaeude')->findOrFail($id);
-            if (! $a->vorschlag_datum) {
+            if (! $a->vorschlag_datum && ! $a->termin_datum) {
                 return;
             }
             DB::transaction(function () use ($a) {
                 $vorher = $a->termin_text;
-                $gesendet = $a->only(['vorschlag_weg', 'vorschlag_am']);
-                $this->terminSpeichern($a, [
-                    'termin_datum' => $a->vorschlag_datum,
-                    'termin_von'   => $a->vorschlag_von,
-                    'termin_bis'   => $a->vorschlag_bis,
-                ]);
-                // Vorschlag ist erledigt. vorschlag_am bleibt: Der Kunde kennt diesen Termin.
-                $a->fill($gesendet + ['vorschlag_datum' => null, 'vorschlag_von' => null, 'vorschlag_bis' => null])->save();
+                if ($a->vorschlag_datum) {
+                    $gesendet = $a->only(['vorschlag_weg', 'vorschlag_am']);
+                    $this->terminSpeichern($a, [
+                        'termin_datum' => $a->vorschlag_datum,
+                        'termin_von'   => $a->vorschlag_von,
+                        'termin_bis'   => $a->vorschlag_bis,
+                    ]);
+                    // Vorschlag ist erledigt. vorschlag_am bleibt: Der Kunde kennt diesen Termin.
+                    $a->fill($gesendet + ['vorschlag_datum' => null, 'vorschlag_von' => null, 'vorschlag_bis' => null]);
+                }
+                $a->fill(['zugesagt_am' => now()])->save();
                 if ($vorher === $a->termin_text) {
                     $a->gebaeude?->notizHinzufuegen("Kunde hat Termin zugesagt: {$a->termin_text}");
                 }
@@ -374,7 +377,7 @@ class TerminanfragenListe extends Component
             $a = Terminanfrage::findOrFail($id);
             if ($a->termin_text) {
                 // updated_at bleibt: sonst würde ein offener Terminvorschlag zugeklappt
-                Terminanfrage::whereKey($id)->toBase()->update(['kalender_termin' => $a->termin_text]);
+                Terminanfrage::whereKey($id)->toBase()->update(['kalender_termin' => $a->termin_text, 'kalender_am' => now()]);
             }
         });
     }
@@ -414,8 +417,8 @@ class TerminanfragenListe extends Component
         $anfrage->fill($daten);
         $nachher = $anfrage->termin_text;
         if ($vorher !== $nachher) {
-            // Der alte Vorschlag ist damit hinfällig
-            $anfrage->fill(array_fill_keys(['vorschlag_datum', 'vorschlag_von', 'vorschlag_bis', 'vorschlag_weg', 'vorschlag_am'], null));
+            // Der alte Vorschlag und die Zusage sind damit hinfällig
+            $anfrage->fill(array_fill_keys(['vorschlag_datum', 'vorschlag_von', 'vorschlag_bis', 'vorschlag_weg', 'vorschlag_am', 'zugesagt_am'], null));
         }
         $anfrage->save();
 
@@ -515,6 +518,7 @@ class TerminanfragenListe extends Component
             ]);
             $neu = $anfrage->isDirty();   // zweimal derselbe Vorschlag: nur ein Vermerk
             $anfrage->vorschlag_am = now();
+            $anfrage->zugesagt_am = null;   // neuer Vorschlag: die Antwort steht noch aus
             $anfrage->save();
 
             if ($neu) {

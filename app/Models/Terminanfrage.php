@@ -24,7 +24,7 @@ class Terminanfrage extends Model
         'nachricht', 'dringend', 'sprache', 'erledigt_at',
         'gebaeude_id', 'dokument_id', 'log_id',
         'vorschlag_datum', 'vorschlag_von', 'vorschlag_bis', 'vorschlag_weg', 'vorschlag_am',
-        'termin_datum', 'termin_von', 'termin_bis', 'kalender_termin',
+        'termin_datum', 'termin_von', 'termin_bis', 'zugesagt_am', 'kalender_termin', 'kalender_am',
     ];
 
     protected $casts = [
@@ -34,6 +34,8 @@ class Terminanfrage extends Model
         'vorschlag_datum'       => 'date',
         'vorschlag_am'          => 'datetime',
         'termin_datum'          => 'date',
+        'zugesagt_am'           => 'datetime',
+        'kalender_am'           => 'datetime',
     ];
 
     protected static function booted(): void
