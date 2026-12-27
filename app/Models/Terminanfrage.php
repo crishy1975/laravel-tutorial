@@ -24,7 +24,7 @@ class Terminanfrage extends Model
         'nachricht', 'dringend', 'sprache', 'erledigt_at',
         'gebaeude_id', 'dokument_id', 'log_id',
         'vorschlag_datum', 'vorschlag_von', 'vorschlag_bis', 'vorschlag_weg', 'vorschlag_am',
-        'termin_datum', 'termin_von', 'termin_bis',
+        'termin_datum', 'termin_von', 'termin_bis', 'kalender_termin',
     ];
 
     protected $casts = [
@@ -85,6 +85,12 @@ class Terminanfrage extends Model
         return $this->termin_datum
             ? $this->termin_datum->format('d.m.Y') . ", {$this->termin_von} - {$this->termin_bis}"
             : null;
+    }
+
+    /** Steht der Termin mit genau dieser Zeit im Google Kalender? */
+    public function getImKalenderAttribute(): bool
+    {
+        return $this->termin_text !== null && $this->kalender_termin === $this->termin_text;
     }
 
     public function getArtTextAttribute(): string
