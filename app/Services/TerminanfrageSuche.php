@@ -64,6 +64,7 @@ class TerminanfrageSuche
         }
 
         $treffer = [];
+        $schwach = [];
         foreach ($liste as $g) {
             $punkte = 0;
             $gruende = [];
@@ -93,8 +94,10 @@ class TerminanfrageSuche
             }
 
             $besterName = 0;
+            $worte = [];
             foreach ($g->namen as $name) {
                 $gemeinsam = array_intersect($namen, self::namensTeile((string) $name));
+                $worte = count($gemeinsam) > count($worte) ? $gemeinsam : $worte;
                 if (count($namen) >= 2 && count($gemeinsam) === count($namen)) {
                     $besterName = self::PUNKTE_NAME;
                 } elseif ($gemeinsam && max(array_map('strlen', $gemeinsam)) >= 4) {
@@ -108,12 +111,41 @@ class TerminanfrageSuche
 
             if ($punkte >= self::MINDESTPUNKTE) {
                 $treffer[] = ['id' => (int) $g->id, 'punkte' => $punkte, 'gruende' => $gruende];
+            } elseif ($worte) {
+                $schwach[] = [
+                    'id'      => (int) $g->id,
+                    'worte'   => $worte,
+                    'strasse' => $schluessel !== '' && $g->suche_schluessel === $schluessel,
+                ];
             }
+        }
+
+        // Anruf mit wenig Daten (keine Hausnummer): Dann reicht auch ein Nachname für einen Vorschlag
+        if (! $treffer && $nummer === '') {
+            $treffer = self::nurNachName($schwach, count($namen));
         }
 
         usort($treffer, fn ($a, $b) => $b['punkte'] <=> $a['punkte'] ?: $a['id'] <=> $b['id']);
 
         return ['treffer' => array_slice($treffer, 0, $max), 'anzahl' => count($treffer)];
+    }
+
+    /** Schwache Treffer: seltene Namen zuerst, "Pisoni" sagt mehr als "Maria" */
+    private static function nurNachName(array $schwach, int $anzahlNamen): array
+    {
+        $haeufig = array_count_values(array_merge([], ...array_map(fn ($s) => array_values($s['worte']), $schwach)));
+
+        return array_map(function ($s) use ($haeufig, $anzahlNamen) {
+            $selten = min(array_map(fn ($wort) => $haeufig[$wort], $s['worte']));
+            return [
+                'id'      => $s['id'],
+                'punkte'  => ($s['strasse'] ? 15 : 0) + max(1, 11 - $selten),
+                'gruende' => array_values(array_filter([
+                    count($s['worte']) === $anzahlNamen ? 'Name' : 'Name teilweise',
+                    $s['strasse'] ? 'Straße' : null,
+                ])),
+            ];
+        }, $schwach);
     }
 
     /** Steht die Nummer in einem der Felder? +39, Leerzeichen und mehrere Nummern pro Feld sind egal. */

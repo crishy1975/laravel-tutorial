@@ -21,7 +21,7 @@ class Terminanfrage extends Model
     protected $fillable = [
         'art', 'name', 'telefon', 'strasse', 'ort', 'email', 'rueckruf',
         'modell', 'seriennummer', 'typenschild_unbekannt', 'foto',
-        'nachricht', 'dringend', 'sprache', 'vorlage_id', 'erledigt_at',
+        'nachricht', 'dringend', 'sprache', 'vorlage_id', 'erledigt_at', 'quelle', 'ergaenzt',
         'gebaeude_id', 'dokument_id', 'log_id',
         'vorschlag_datum', 'vorschlag_von', 'vorschlag_bis', 'vorschlag_weg', 'vorschlag_am',
         'termin_datum', 'termin_von', 'termin_bis', 'zugesagt_am', 'kalender_termin', 'kalender_am',
@@ -74,6 +74,12 @@ class Terminanfrage extends Model
     public function scopeMitTermin(Builder $query): Builder
     {
         return $query->whereNull('erledigt_at')->whereNotNull('termin_datum');
+    }
+
+    /** Name, sonst Gebäude, sonst Nummer: Bei einem Anruf ist oft nur eines davon bekannt */
+    public function getAnzeigeNameAttribute(): string
+    {
+        return $this->name ?: ($this->gebaeude?->gebaeude_name ?: ($this->telefon ?: 'Ohne Namen'));
     }
 
     public function getAdresseAttribute(): string
@@ -151,7 +157,7 @@ class Terminanfrage extends Model
     public function getKalenderTextAttribute(): string
     {
         return implode("\n", array_filter([
-            ($this->dringend ? 'DRINGEND: ' : '') . "{$this->art_text}: {$this->name}",
+            ($this->dringend ? 'DRINGEND: ' : '') . "{$this->art_text}: {$this->anzeige_name}",
             $this->adresse,
             $this->telefon ? "Tel. {$this->telefon}" : null,
             $this->termin_text

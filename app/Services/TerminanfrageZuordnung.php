@@ -118,6 +118,7 @@ class TerminanfrageZuordnung
 
                 $anfrage->log_id = $log->id;
                 $anfrage->gebaeude_id = $gebaeude->id;
+                $this->ergaenze($anfrage, $gebaeude);
                 $anfrage->save();
             });
         } catch (\Throwable $e) {
@@ -149,7 +150,7 @@ class TerminanfrageZuordnung
         try {
             DB::transaction(function () use ($anfrage, $dokument, $neuerPfad) {
                 $logId = $anfrage->log_id;
-                $anfrage->update(['gebaeude_id' => null, 'dokument_id' => null, 'log_id' => null, 'foto' => $neuerPfad ?? $anfrage->foto]);
+                $anfrage->update(['gebaeude_id' => null, 'dokument_id' => null, 'log_id' => null, 'foto' => $neuerPfad ?? $anfrage->foto] + $this->ergaenztesLeeren($anfrage));
                 $dokument?->delete();
                 if ($logId) {
                     GebaeudeLog::whereKey($logId)->delete();
@@ -208,7 +209,11 @@ class TerminanfrageZuordnung
         return GebaeudeLog::create([
             'gebaeude_id'     => $gebaeude->id,
             'typ'             => GebaeudeLogTyp::KUNDENKONTAKT,
-            'titel'           => 'Terminanfrage über Homepage',
+            'titel'           => match ($anfrage->quelle) {
+                'telefon' => 'Anruf',
+                'termin'  => 'Termin eingetragen',
+                default   => 'Terminanfrage über Homepage',
+            },
             'beschreibung'    => implode("\n", array_filter([
                 $anfrage->art_text . ' (Anfrage vom ' . $anfrage->created_at->timezone('Europe/Rome')->format('d.m.Y H:i') . ')',
                 $anfrage->modell ? "Modell: {$anfrage->modell}" : null,
@@ -216,13 +221,70 @@ class TerminanfrageZuordnung
                 $anfrage->nachricht,
             ])),
             'user_id'         => Auth::id(),
-            'kontakt_person'  => $anfrage->name,
-            'kontakt_telefon' => $anfrage->telefon,
+            'kontakt_person'  => $anfrage->name ?: null,
+            'kontakt_telefon' => $anfrage->telefon ?: null,
             'kontakt_email'   => $anfrage->email,
             'prioritaet'      => $anfrage->dringend ? 'hoch' : 'normal',
             'referenz_id'     => $anfrage->id,
             'referenz_typ'    => 'terminanfrage',
         ]);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ✏️ FEHLENDE DATEN VOM GEBÄUDE (Anruf nur mit Name oder Nummer)
+    // ═══════════════════════════════════════════════════════════
+
+    /** Name, Telefon, Adresse und E-Mail eines Gebäudes, für Terminformular und Terminanfrage */
+    public static function kundendaten(Gebaeude $g): array
+    {
+        // Kontaktdaten vom Gebäude, sonst von der Postadresse oder dem Rechnungsempfänger
+        $quellen = array_filter([$g, $g->postadresse, $g->rechnungsempfaenger]);
+        $erste = function (string ...$felder) use ($quellen): string {
+            foreach ($quellen as $quelle) {
+                foreach ($felder as $feld) {
+                    if (trim((string) $quelle->{$feld}) !== '') {
+                        return trim((string) $quelle->{$feld});
+                    }
+                }
+            }
+            return '';
+        };
+
+        $strasse = trim("{$g->strasse} {$g->hausnummer}") . ($g->intern ? ", int. {$g->intern}" : '');
+        return [
+            'name'    => mb_substr($g->gebaeude_name ?: ($g->postadresse?->name ?: (string) $g->codex), 0, 100),
+            'telefon' => mb_substr($erste('handy', 'telefon'), 0, 40),
+            'email'   => mb_substr($erste('email'), 0, 150),
+            'strasse' => mb_substr($strasse, 0, 120),
+            'ort'     => mb_substr((string) $g->wohnort, 0, 80),
+        ];
+    }
+
+    /** Leere Felder der Anfrage füllen und merken, welche: Beim Lösen kommen sie wieder weg */
+    private function ergaenze(Terminanfrage $anfrage, Gebaeude $gebaeude): void
+    {
+        $daten = self::kundendaten($gebaeude);
+        $felder = array_filter(['name', 'telefon', 'strasse', 'ort'], fn ($f) => ! $anfrage->{$f} && $daten[$f] !== '');
+        // Ort nicht zu einer Straße mischen, die der Kunde selbst genannt hat
+        if ($anfrage->strasse) {
+            $felder = array_diff($felder, ['ort']);
+        }
+        if ($felder) {
+            $anfrage->fill(array_intersect_key($daten, array_flip($felder)));
+            $anfrage->ergaenzt = implode(',', $felder);
+        }
+    }
+
+    /** Übernommene Felder wieder leeren, außer sie wurden inzwischen von Hand geändert */
+    private function ergaenztesLeeren(Terminanfrage $anfrage): array
+    {
+        if (! $anfrage->ergaenzt || ! $anfrage->gebaeude) {
+            return ['ergaenzt' => null];
+        }
+        $daten = self::kundendaten($anfrage->gebaeude);
+        $felder = array_filter(explode(',', $anfrage->ergaenzt), fn ($f) => isset($daten[$f]) && $anfrage->{$f} === $daten[$f]);
+
+        return ['ergaenzt' => null] + array_fill_keys($felder, '');
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -233,7 +295,7 @@ class TerminanfrageZuordnung
     public static function freiesTelefonfeld(Terminanfrage $anfrage): ?string
     {
         $g = $anfrage->gebaeude;
-        if (! $g || TerminanfrageSuche::nummerEnthalten($anfrage->telefon, [$g->telefon, $g->handy])) {
+        if (! $g || ! $anfrage->telefon || TerminanfrageSuche::nummerEnthalten($anfrage->telefon, [$g->telefon, $g->handy])) {
             return null;
         }
         $feld = TerminanfrageSuche::telefonfeld($anfrage->telefon);
