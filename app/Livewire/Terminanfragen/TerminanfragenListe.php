@@ -6,6 +6,7 @@ namespace App\Livewire\Terminanfragen;
 use App\Models\Gebaeude;
 use App\Models\Terminanfrage;
 use App\Models\Textvorschlag;
+use App\Services\TerminanfrageBenachrichtigung;
 use App\Services\TerminanfrageZuordnung;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -270,6 +271,10 @@ class TerminanfragenListe extends Component
                 : new Terminanfrage(['rueckruf' => 'egal', 'gebaeude_id' => $this->formGebaeudeId, 'quelle' => $this->formAnfrage ? 'telefon' : 'termin']);
             DB::transaction(fn () => $this->terminSpeichern($anfrage, $daten));
             $zuordnung->vergessen($anfrage->id);   // Name oder Nummer geändert: neu suchen
+            if (! $this->bearbeiteId) {
+                // Erst nach der Antwort senden, damit das Speichern nicht wartet
+                app()->terminating(fn () => app(TerminanfrageBenachrichtigung::class)->senden($anfrage));
+            }
 
             $this->meldung = ($this->bearbeiteId ? 'Änderungen gespeichert' : 'Eingetragen') . ": {$anfrage->anzeige_name}"
                 . ($anfrage->termin_text ? ", {$anfrage->termin_text}" : '');
@@ -316,15 +321,19 @@ class TerminanfragenListe extends Component
 
         $this->versuche(function () use ($daten) {
             $gebaeude = $this->holeGebaeude(array_column($this->formMehrere, 'id'));
+            $anfragen = [];
 
-            DB::transaction(function () use ($gebaeude, $daten) {
+            DB::transaction(function () use ($gebaeude, $daten, &$anfragen) {
                 foreach ($gebaeude as $g) {
                     $kunde = TerminanfrageZuordnung::kundendaten($g);
                     $kunde['email'] = $kunde['email'] ?: null;
                     $anfrage = new Terminanfrage(['rueckruf' => 'egal', 'gebaeude_id' => $g->id, 'quelle' => 'termin']);
                     $this->terminSpeichern($anfrage, $kunde + $daten);
+                    $anfragen[] = $anfrage;
                 }
             });
+            // Eine Nachricht für alle, nicht eine je Gebäude
+            app()->terminating(fn () => app(TerminanfrageBenachrichtigung::class)->sendenMehrere($anfragen));
 
             $this->meldung = count($gebaeude) . ' Termine eingetragen: '
                 . Carbon::parse($daten['termin_datum'])->format('d.m.Y') . ", {$daten['termin_von']} - {$daten['termin_bis']}";
