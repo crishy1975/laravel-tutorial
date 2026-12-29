@@ -51,6 +51,7 @@ class TerminanfragenListe extends Component
     public bool $formularOffen = false;
     public ?int $bearbeiteId = null;   // null = neu
     public array $form = [];
+    public bool $formAnfrage = false;  // Anruf: Name ODER Nummer genügt
 
     // Termin aus der Reinigungsplanung: wird beim Speichern mit diesem Gebäude verknüpft
     public ?int $formGebaeudeId = null;
@@ -114,6 +115,7 @@ class TerminanfragenListe extends Component
     public function neu(): void
     {
         $this->bearbeiteId = null;
+        $this->formAnfrage = false;
         $this->gebaeudeAusFormular(null);
         $this->form = [
             'art' => 'reinigung', 'name' => '', 'telefon' => '', 'strasse' => '', 'ort' => '', 'email' => '',
@@ -123,11 +125,18 @@ class TerminanfragenListe extends Component
         $this->formularZeigen();
     }
 
+    /** Jemand hat angerufen: Erinnerung mit dem, was gerade bekannt ist */
+    public function neueAnfrage(): void
+    {
+        $this->neu();
+        $this->formAnfrage = true;
+    }
+
     private function neuFuerGebaeude(Gebaeude $g): void
     {
         $this->neu();
         $this->gebaeudeAusFormular($g);
-        $this->form = array_merge($this->form, $this->kundendaten($g));
+        $this->form = array_merge($this->form, TerminanfrageZuordnung::kundendaten($g));
         $this->formHinweis = $this->schonTermin([$g->id])[$g->id] ?? null;
     }
 
@@ -163,32 +172,6 @@ class TerminanfragenListe extends Component
         return $hinweise;
     }
 
-    /** Name, Telefon, Adresse und E-Mail für das Terminformular */
-    private function kundendaten(Gebaeude $g): array
-    {
-        // Kontaktdaten vom Gebäude, sonst von der Postadresse oder dem Rechnungsempfänger
-        $quellen = array_filter([$g, $g->postadresse, $g->rechnungsempfaenger]);
-        $erste = function (string ...$felder) use ($quellen): string {
-            foreach ($quellen as $quelle) {
-                foreach ($felder as $feld) {
-                    if (trim((string) $quelle->{$feld}) !== '') {
-                        return trim((string) $quelle->{$feld});
-                    }
-                }
-            }
-            return '';
-        };
-
-        $strasse = trim("{$g->strasse} {$g->hausnummer}") . ($g->intern ? ", int. {$g->intern}" : '');
-        return [
-            'name'    => mb_substr($g->gebaeude_name ?: ($g->postadresse?->name ?: (string) $g->codex), 0, 100),
-            'telefon' => mb_substr($erste('handy', 'telefon'), 0, 40),
-            'email'   => mb_substr($erste('email'), 0, 150),
-            'strasse' => mb_substr($strasse, 0, 120),
-            'ort'     => mb_substr((string) $g->wohnort, 0, 80),
-        ];
-    }
-
     private function gebaeudeAusFormular(?Gebaeude $g): void
     {
         $this->formGebaeudeId = $g?->id;
@@ -201,6 +184,7 @@ class TerminanfragenListe extends Component
     {
         $a = Terminanfrage::with('gebaeude')->findOrFail($id);
         $this->bearbeiteId = $a->id;
+        $this->formAnfrage = $a->quelle === 'telefon';
         $this->gebaeudeAusFormular($a->gebaeude);
         $this->form = array_map(fn ($wert) => $wert ?? '', $a->only([
             'art', 'name', 'telefon', 'strasse', 'ort', 'email', 'modell', 'seriennummer', 'nachricht', 'dringend', 'sprache', 'vorlage_id',
@@ -240,9 +224,9 @@ class TerminanfragenListe extends Component
 
         $daten = $this->validate([
             'form.art'          => 'required|in:reinigung,pellet,anderes',
-            'form.name'         => 'required|string|max:100',
+            'form.name'         => ($this->formAnfrage ? 'required_without:form.telefon' : 'required') . '|string|max:100',
             // Bei verknüpftem Gebäude geht es auch ohne Nummer
-            'form.telefon'      => [$this->formGebaeudeId ? 'nullable' : 'required', 'string', 'max:40', 'regex:/\d.*\d.*\d.*\d.*\d.*\d/'],
+            'form.telefon'      => [$this->formGebaeudeId ? 'nullable' : ($this->formAnfrage ? 'required_without:form.name' : 'required'), 'string', 'max:40', 'regex:/\d.*\d.*\d.*\d.*\d.*\d/'],
             'form.strasse'      => 'nullable|string|max:120',
             'form.ort'          => 'nullable|string|max:80',
             'form.email'        => 'nullable|email|max:150',
@@ -257,6 +241,8 @@ class TerminanfragenListe extends Component
             'form.termin_bis'   => 'exclude_without:form.termin_datum|required|date_format:H:i|after:form.termin_von',
         ], [
             'form.name.required'       => 'Bitte den Namen eintragen.',
+            'form.name.required_without'    => 'Bitte Name oder Telefonnummer eintragen.',
+            'form.telefon.required_without' => 'Bitte Name oder Telefonnummer eintragen.',
             'form.telefon.*'           => 'Bitte eine gültige Telefonnummer eintragen.',
             'form.email.email'         => 'Diese E-Mail-Adresse stimmt nicht.',
             'form.termin_datum.*'      => 'Dieses Datum stimmt nicht.',
@@ -265,10 +251,10 @@ class TerminanfragenListe extends Component
             'form.termin_bis.*'        => 'Bitte die Uhrzeit eintragen.',
         ])['form'];
 
-        // Telefon, Straße und Ort dürfen in der Tabelle nicht NULL sein, der Rest schon
+        // Name, Telefon, Straße und Ort dürfen in der Tabelle nicht NULL sein, der Rest schon
         foreach ($daten as $feld => $wert) {
             $daten[$feld] = is_string($wert) ? trim($wert) : $wert;
-            if (in_array($feld, ['telefon', 'strasse', 'ort'], true)) {
+            if (in_array($feld, ['name', 'telefon', 'strasse', 'ort'], true)) {
                 $daten[$feld] = (string) $daten[$feld];
             } elseif ($daten[$feld] === '') {
                 $daten[$feld] = null;
@@ -281,12 +267,19 @@ class TerminanfragenListe extends Component
         $this->versuche(function () use ($daten, $zuordnung) {
             $anfrage = $this->bearbeiteId
                 ? Terminanfrage::with('gebaeude')->findOrFail($this->bearbeiteId)
-                : new Terminanfrage(['rueckruf' => 'egal', 'gebaeude_id' => $this->formGebaeudeId]);
+                : new Terminanfrage(['rueckruf' => 'egal', 'gebaeude_id' => $this->formGebaeudeId, 'quelle' => $this->formAnfrage ? 'telefon' : 'termin']);
             DB::transaction(fn () => $this->terminSpeichern($anfrage, $daten));
             $zuordnung->vergessen($anfrage->id);   // Name oder Nummer geändert: neu suchen
 
-            $this->meldung = ($this->bearbeiteId ? 'Änderungen gespeichert' : 'Eingetragen') . ": {$anfrage->name}"
+            $this->meldung = ($this->bearbeiteId ? 'Änderungen gespeichert' : 'Eingetragen') . ": {$anfrage->anzeige_name}"
                 . ($anfrage->termin_text ? ", {$anfrage->termin_text}" : '');
+
+            // Neuer Anruf: gleich nur diesen Eintrag zeigen, mit den Vorschlägen zum Verknüpfen
+            if ($this->formAnfrage && ! $this->bearbeiteId) {
+                $this->anfrage = (string) $anfrage->id;
+                $this->resetPage();
+                $this->meldung .= '. Alle anderen siehst du wieder unter „Offen“.';
+            }
 
             // Dorthin wechseln, wo der Eintrag jetzt steht
             if ($this->anfrage === '') {
@@ -326,9 +319,9 @@ class TerminanfragenListe extends Component
 
             DB::transaction(function () use ($gebaeude, $daten) {
                 foreach ($gebaeude as $g) {
-                    $kunde = $this->kundendaten($g);
+                    $kunde = TerminanfrageZuordnung::kundendaten($g);
                     $kunde['email'] = $kunde['email'] ?: null;
-                    $anfrage = new Terminanfrage(['rueckruf' => 'egal', 'gebaeude_id' => $g->id]);
+                    $anfrage = new Terminanfrage(['rueckruf' => 'egal', 'gebaeude_id' => $g->id, 'quelle' => 'termin']);
                     $this->terminSpeichern($anfrage, $kunde + $daten);
                 }
             });
@@ -370,7 +363,7 @@ class TerminanfragenListe extends Component
                     $a->gebaeude?->notizHinzufuegen("Kunde hat Termin zugesagt: {$a->termin_text}");
                 }
             });
-            $this->meldung = "Termin steht: {$a->name}, {$a->termin_text}. Du findest ihn jetzt unter „Termine“.";
+            $this->meldung = "Termin steht: {$a->anzeige_name}, {$a->termin_text}. Du findest ihn jetzt unter „Termine“.";
         });
     }
 
@@ -528,8 +521,8 @@ class TerminanfragenListe extends Component
             if ($neu) {
                 $anfrage->gebaeude?->notizHinzufuegen(
                     "Termin vorgeschlagen: {$anfrage->vorschlag_text}, " . ($weg === 'telefon'
-                        ? "telefonisch mit {$anfrage->name}"
-                        : "per {$anfrage->vorschlag_weg_text} an {$anfrage->name}")
+                        ? "telefonisch mit {$anfrage->anzeige_name}"
+                        : "per {$anfrage->vorschlag_weg_text} an {$anfrage->anzeige_name}")
                 );
             }
         });

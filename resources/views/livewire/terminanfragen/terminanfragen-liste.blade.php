@@ -2,7 +2,10 @@
 <div class="container-fluid py-3" wire:poll.60s>
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h4 class="mb-0"><i class="bi bi-telephone-inbound"></i> Terminanfragen</h4>
-        <button type="button" class="btn btn-success btn-sm ms-sm-auto" wire:click="neu">
+        <button type="button" class="btn btn-success btn-sm ms-sm-auto" wire:click="neueAnfrage">
+            <i class="bi bi-telephone-plus"></i> Neue Anfrage
+        </button>
+        <button type="button" class="btn btn-outline-success btn-sm" wire:click="neu">
             <i class="bi bi-plus-lg"></i> Neuer Termin
         </button>
         <div class="btn-group">
@@ -35,7 +38,7 @@
             <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
                 <form class="modal-content" wire:submit="speichern" novalidate>
                     <div class="modal-header py-2">
-                        <h5 class="modal-title">{{ $formMehrere ? 'Termin für ' . count($formMehrere) . ' Gebäude' : ($bearbeiteId ? 'Bearbeiten' : 'Neuer Termin') }}</h5>
+                        <h5 class="modal-title">{{ $formMehrere ? 'Termin für ' . count($formMehrere) . ' Gebäude' : ($bearbeiteId ? 'Bearbeiten' : ($formAnfrage ? 'Neue Anfrage' : 'Neuer Termin')) }}</h5>
                         <button type="button" class="btn-close" aria-label="Schließen" wire:click="formularSchliessen"></button>
                     </div>
                     <div class="modal-body">
@@ -61,7 +64,12 @@
                         @if ($formHinweis)
                             <div class="alert alert-warning py-2">{{ $formHinweis }}</div>
                         @endif
+                        @php $anruf = $formAnfrage && ! $bearbeiteId; @endphp
+                        @if ($anruf)
+                            <div class="small text-muted mb-2">Name oder Telefonnummer genügt, den Rest kannst du später ergänzen.</div>
+                        @endif
                         <div class="row g-2">
+                            @if (! $anruf)
                             <div class="col-12 col-sm-6">
                                 <label class="form-label small mb-1" for="f-datum">Termin am</label>
                                 <input type="date" id="f-datum" class="form-control @error('form.termin_datum') is-invalid @enderror" wire:model="form.termin_datum">
@@ -79,6 +87,35 @@
                                 @error('form.termin_bis') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             </div>
                             <div class="col-12 small text-muted">{{ $formMehrere ? 'Dieselbe Zeit für alle. Einzelne kannst du danach unter „Termine“ verschieben.' : 'Ohne Datum bleibt der Eintrag unter „Offen“.' }}</div>
+                            @endif
+
+                            @if (! $formMehrere)
+                            <div class="col-12 col-sm-6">
+                                <label class="form-label small mb-1" for="f-name">Name{{ $formAnfrage ? '' : ' *' }}</label>
+                                <input type="text" id="f-name" class="form-control @error('form.name') is-invalid @enderror" maxlength="100" wire:model="form.name">
+                                @error('form.name') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <label class="form-label small mb-1" for="f-telefon">Telefon{{ $formGebaeudeId || $formAnfrage ? '' : ' *' }}</label>
+                                <input type="tel" id="f-telefon" class="form-control @error('form.telefon') is-invalid @enderror" maxlength="40" wire:model="form.telefon">
+                                @error('form.telefon') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            <div class="col-12 col-sm-7">
+                                <label class="form-label small mb-1" for="f-strasse">Straße und Hausnummer</label>
+                                <input type="text" id="f-strasse" class="form-control" maxlength="120" wire:model="form.strasse">
+                            </div>
+                            <div class="col-12 col-sm-5">
+                                <label class="form-label small mb-1" for="f-ort">Ort</label>
+                                <input type="text" id="f-ort" class="form-control" maxlength="80" wire:model="form.ort">
+                            </div>
+                            @if (! $anruf)
+                            <div class="col-12">
+                                <label class="form-label small mb-1" for="f-email">E-Mail</label>
+                                <input type="email" id="f-email" class="form-control @error('form.email') is-invalid @enderror" maxlength="150" wire:model="form.email">
+                                @error('form.email') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            @endif
+                            @endif
 
                             <div class="col-12 col-sm-7">
                                 <label class="form-label small mb-1" for="f-art">Worum geht es?</label>
@@ -96,6 +133,7 @@
                                 </select>
                             </div>
 
+                            @if (! $anruf)
                             {{-- Vorlage: steht danach bei „Termin vorschlagen“ schon drin --}}
                             <div class="col-12" wire:key="f-vorlage-feld">
                                 @php
@@ -112,31 +150,6 @@
                                     @endforeach
                                 </select>
                                 <div class="bg-light text-dark rounded p-2 mt-1 small" style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ $vorschau }}</div>
-                            </div>
-
-                            @if (! $formMehrere)
-                            <div class="col-12 col-sm-6">
-                                <label class="form-label small mb-1" for="f-name">Name *</label>
-                                <input type="text" id="f-name" class="form-control @error('form.name') is-invalid @enderror" maxlength="100" wire:model="form.name">
-                                @error('form.name') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                            </div>
-                            <div class="col-12 col-sm-6">
-                                <label class="form-label small mb-1" for="f-telefon">Telefon{{ $formGebaeudeId ? '' : ' *' }}</label>
-                                <input type="tel" id="f-telefon" class="form-control @error('form.telefon') is-invalid @enderror" maxlength="40" wire:model="form.telefon">
-                                @error('form.telefon') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                            </div>
-                            <div class="col-12 col-sm-7">
-                                <label class="form-label small mb-1" for="f-strasse">Straße und Hausnummer</label>
-                                <input type="text" id="f-strasse" class="form-control" maxlength="120" wire:model="form.strasse">
-                            </div>
-                            <div class="col-12 col-sm-5">
-                                <label class="form-label small mb-1" for="f-ort">Ort</label>
-                                <input type="text" id="f-ort" class="form-control" maxlength="80" wire:model="form.ort">
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small mb-1" for="f-email">E-Mail</label>
-                                <input type="email" id="f-email" class="form-control @error('form.email') is-invalid @enderror" maxlength="150" wire:model="form.email">
-                                @error('form.email') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             </div>
                             @endif
 
@@ -186,6 +199,9 @@
                                     <span class="badge bg-danger">DRINGEND</span>
                                 @endif
                                 <span class="badge bg-secondary">{{ $a->art_text }}</span>
+                                @if ($a->quelle === 'telefon')
+                                    <span class="badge bg-primary"><i class="bi bi-telephone-inbound"></i> Anruf</span>
+                                @endif
                                 @if ($a->sprache === 'it')
                                     <span class="badge bg-info text-dark">Italienisch</span>
                                 @endif
@@ -193,7 +209,7 @@
                             <small class="text-muted text-nowrap">{{ $a->created_at->timezone('Europe/Rome')->format('d.m.Y H:i') }}</small>
                         </div>
 
-                        <h5 class="mb-1">{{ $a->name }}</h5>
+                        <h5 class="mb-1">{{ $a->anzeige_name }}</h5>
                         <div>
                             @if ($a->adresse)
                                 <a href="{{ $a->karten_link }}" target="_blank" rel="noopener">{{ $a->adresse }}</a>
@@ -295,7 +311,8 @@
                                              BIS: this.bis,
                                              ZEIT: this.von + ' - ' + this.bis,
                                          };
-                                         return this.text.replace(/\{\{(NAME|DATUM|VON|BIS|ZEIT)\}\}/g, (alles, feld) => werte[feld]);
+                                         const text = werte.NAME ? this.text : this.text.replace(/\s*\{\{NAME\}\}/g, '');
+                                         return text.replace(/\{\{(NAME|DATUM|VON|BIS|ZEIT)\}\}/g, (alles, feld) => werte[feld]);
                                      },
                                      get zeitOk() { return this.datum && this.von && this.bis && this.von < this.bis; },
                                      get bereit() { return this.zeitOk && this.text.trim() !== ''; },
